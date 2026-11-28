@@ -228,7 +228,7 @@ def run_audit(workspace: Path, max_skill_lines: int, max_desc_chars: int) -> dic
                 for hname, hcfg in hdata.items():
                     if not isinstance(hcfg, dict) or hcfg.get("enabled") is False:
                         continue
-                    for phase in ("PreToolUse", "PostToolUse", "PreInvocation", "PostInvocation"):
+                    for phase in ("SessionStart", "PreToolUse", "PostToolUse", "PreInvocation", "PostInvocation", "Stop"):
                         for entry in hcfg.get(phase, []) or []:
                             sub = entry.get("hooks", [entry]) if isinstance(entry, dict) else []
                             for h in sub:

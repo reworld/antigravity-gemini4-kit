@@ -114,7 +114,7 @@ data = json.loads(hooks_path.read_text(encoding="utf-8"))
 for hook_cfg in data.values():
     if not isinstance(hook_cfg, dict):
         continue
-    for phase in ("PreToolUse", "PostToolUse", "PreInvocation", "PostInvocation"):
+    for phase in ("SessionStart", "PreToolUse", "PostToolUse", "PreInvocation", "PostInvocation", "Stop"):
         for entry in hook_cfg.get(phase, []) or []:
             sub = entry.get("hooks", [entry]) if isinstance(entry, dict) else []
             for h in sub:

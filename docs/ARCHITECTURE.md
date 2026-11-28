@@ -39,7 +39,16 @@ Configured in `plugin/hooks.json` following Antigravity's native plugin spec (ro
 | `AGY_CTX_PHASE_BYTES` | `450000` (~130k tokens) | Minimum transcript size to enable phase-shift detection |
 | `AGY_CTX_PHASE_TURNS` | `6` | Minimum user turns to enable phase-shift detection |
 | `AGY_CTX_MODERATE_BYTES` | `900000` (~260k tokens) | Level 1 gentle reminder (evaluate handoff once current milestone closes) |
+| `AGY_CTX_REMIND_DELTA_BYTES` | `300000` (~85k tokens) | Single anti-dilution nudge if transcript grows this much past Level 1 without updating `.handoff/CURRENT.md` |
 | `AGY_CTX_HEAVY_BYTES` | `1600000` (~450k tokens) | Level 2 strong handoff recommendation (approaching 500k ceiling) |
+
+### 2.3 `Stop` Handoff Guard (`scripts/handoff_guard.py`)
+* **Trigger**: Runs on normal turn completion (`terminationReason == "NO_TOOL_CALL"`) when `continuationActive` is `false`.
+* **Goal**: Prevents empty "start a fresh session" advice when `.handoff/CURRENT.md` was never written or updated in the current session.
+* **Mechanism & safety**:
+  * Reads only the last `64 KB` of `transcript.jsonl` to inspect the latest final `PLANNER_RESPONSE` (<15ms, pure stdlib).
+  * Fires `{"decision": "continue", "reason": ...}` **only** when the final reply explicitly advises opening a fresh/new session AND no `.handoff/CURRENT.md` was created/updated since the session started.
+  * Checks `continuationActive` so it can never loop; fails open (`{}`) on any non-normal stop or parse error.
 
 ---
 

@@ -11,6 +11,7 @@ Decide proactively at phase boundaries whether to create or update the workspace
 ## When to Trigger vs. Stay Silent
 
 - **Run proactively** when: (1) a distinct phase is complete and the next phase has a different focus; (2) `[Context Watch]` warns of heavy context and the current atomic step is verified; (3) the user asks to hand off or start fresh.
+- **No empty handoff advice**: Never recommend opening a fresh session in your reply unless you have already run `handoff-init` in this session to write `.handoff/CURRENT.md` and pasted `suggestedOpener`. (Enforced by the `Stop` handoff guard hook.)
 - **Stay silent** for quick single-turn answers, light same-phase iterations, or mid-debug changes that have not converged yet.
 - **Warm-cache exception**: Only prefer a native session branch if the user wants a quick side task over huge raw context already loaded in memory; for standard phase transitions, hand off to a fresh session.
 

@@ -23,5 +23,15 @@
         "timeout": 5
       }
     ]
+  },
+  "gemini4-handoff-guard": {
+    "enabled": true,
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 ./scripts/handoff_guard.py",
+        "timeout": 5
+      }
+    ]
   }
 }

@@ -39,7 +39,16 @@
 | `AGY_CTX_PHASE_BYTES` | `450000`（~130k tokens） | 启用切阶段感知的最低会话体积 |
 | `AGY_CTX_PHASE_TURNS` | `6` | 启用切阶段感知的最低用户轮数 |
 | `AGY_CTX_MODERATE_BYTES` | `900000`（~260k tokens） | Level 1 温和提醒阈值（收尾当前里程碑后评估交接） |
+| `AGY_CTX_REMIND_DELTA_BYTES` | `300000`（~85k tokens） | Level 1 触发后再增长该体积且尚未更新 `.handoff/CURRENT.md` 时，补发至多 1 次防稀释短提醒 |
 | `AGY_CTX_HEAVY_BYTES` | `1600000`（~450k tokens） | Level 2 强建议交接阈值（贴近 500k 线，避免中途压缩） |
+
+### 2.3 `Stop` 交接兜底守卫（`scripts/handoff_guard.py`）
+* **触发时机**：仅在正常结束本轮（`terminationReason == "NO_TOOL_CALL"`）且 `continuationActive` 为 `false` 时执行。
+* **解决痛点**：防止模型口头建议“新开干净会话”，却忘了先运行 `handoff-init` 落盘 `.handoff/CURRENT.md`，导致新会话起步扑空。
+* **实现与防死循环保障**：
+  * 仅从 `transcript.jsonl` 末尾读取最后 `64 KB` 定位最新最终回复（纯标准库，耗时 <15ms）。
+  * **仅当**回复正文明确建议新开/切换干净会话 **且** 工作区不存在在本会话期间更新过的 `.handoff/CURRENT.md` 时，返回 `{"decision": "continue", "reason": ...}` 要求先跑 `handoff-init` 再结束。
+  * 严格检查 `continuationActive` 杜绝死循环；异常或非正常终止一律 fail-open 返回 `{}`。
 
 ---
 

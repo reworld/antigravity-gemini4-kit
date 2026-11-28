@@ -138,7 +138,7 @@ if ($DryRun) {
         $hooksData = Get-Content -Raw -Encoding UTF8 $HooksPath | ConvertFrom-Json
         foreach ($prop in $hooksData.PSObject.Properties) {
             $hookObj = $prop.Value
-            foreach ($phase in @("PreToolUse", "PostToolUse", "PreInvocation", "PostInvocation")) {
+            foreach ($phase in @("SessionStart", "PreToolUse", "PostToolUse", "PreInvocation", "PostInvocation", "Stop")) {
                 if ($hookObj.PSObject.Properties[$phase]) {
                     foreach ($entry in $hookObj.$phase) {
                         $subHooks = if ($entry.PSObject.Properties["hooks"]) { $entry.hooks } else { @($entry) }

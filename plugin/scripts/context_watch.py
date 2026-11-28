@@ -26,6 +26,7 @@ PHASE_SHIFT_MIN_BYTES = int(os.environ.get("AGY_CTX_PHASE_BYTES", 450_000))  # ~
 PHASE_SHIFT_MIN_TURNS = int(os.environ.get("AGY_CTX_PHASE_TURNS", 6))
 MODERATE_BYTES = int(os.environ.get("AGY_CTX_MODERATE_BYTES", 900_000))      # ~260k est. tokens
 HEAVY_BYTES = int(os.environ.get("AGY_CTX_HEAVY_BYTES", 1_600_000))          # ~450k est. tokens
+REMIND_DELTA_BYTES = int(os.environ.get("AGY_CTX_REMIND_DELTA_BYTES", 300_000))  # ~85k est. tokens
 
 PHASE_SHIFT_PATTERN = re.compile(
     r"(下一阶段|下一个阶段|进入.{0,6}阶段|阶段.{0,4}完成|方案(已)?确认|设计(已)?定稿|调研(已)?完成|"
@@ -93,9 +94,21 @@ def existing_handoff_hint(workspace_paths: list) -> str:
     return ""
 
 
+def handoff_updated_since(workspace_paths: list, since_ts: float) -> bool:
+    for ws in workspace_paths or []:
+        candidate = Path(ws) / ".handoff" / "CURRENT.md"
+        try:
+            if candidate.exists() and candidate.stat().st_mtime >= since_ts:
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def evaluate(payload: dict) -> dict:
     conv_id = str(payload.get("conversationId", ""))
-    size_bytes, user_turns = inspect_transcript(str(payload.get("transcriptPath", "")))
+    transcript_raw = str(payload.get("transcriptPath", ""))
+    size_bytes, user_turns = inspect_transcript(transcript_raw)
     if size_bytes < PHASE_SHIFT_MIN_BYTES:
         return {}
 
@@ -104,28 +117,48 @@ def evaluate(payload: dict) -> dict:
     prev_level = int(state.get("level", 0))
     phase_hinted = bool(state.get("phaseHinted", False))
     last_input = str(payload.get("lastUserInput", ""))
+    workspaces = payload.get("workspacePaths", [])
 
     est_k_tokens = max(1, round(size_bytes / 3500))
-    hint = existing_handoff_hint(payload.get("workspacePaths", []))
+    hint = existing_handoff_hint(workspaces)
 
     # Priority 1: Weight thresholds (900 KB / 1.6 MB)
     target_level = 2 if size_bytes >= HEAVY_BYTES else (1 if size_bytes >= MODERATE_BYTES else 0)
     if target_level > prev_level:
         state["level"] = target_level
         state["bytes"] = size_bytes
+        state["triggeredAt"] = os.path.getmtime(transcript_raw) if transcript_raw and Path(transcript_raw).exists() else 0.0
+        state["reminded"] = False
         save_state(st_path, state)
         if target_level == 1:
             msg = (
                 f"[Context Watch] Transcript reached ~{size_bytes // 1024} KB (~{est_k_tokens}k est. tokens). "
                 f"Keep hot cache while finishing the current step; once this milestone closes cleanly, "
-                f"evaluate updating `.handoff/CURRENT.md` via `phase-handoff` so the next stage starts fresh.{hint}"
+                f"evaluate handing off to a fresh session. Rule: if you recommend a fresh session, you MUST run "
+                f"`handoff-init` first to write `.handoff/CURRENT.md` and include its `suggestedOpener`.{hint}"
             )
         else:
             msg = (
                 f"[Context Watch] Transcript is heavy (~{size_bytes // 1024} KB, ~{est_k_tokens}k est. tokens, near 500k ceiling). "
-                f"Avoid mid-task compaction; as soon as the current atomic step is verified, update `.handoff/CURRENT.md` "
-                f"with `handoff-init` and recommend continuing in a fresh session.{hint}"
+                f"Avoid mid-task compaction; as soon as the current atomic step is verified, run `handoff-init` "
+                f"to write `.handoff/CURRENT.md` and end with its `suggestedOpener` for a fresh session.{hint}"
             )
+        return {"injectSteps": [{"systemMessage": {"systemMessage": msg}}]}
+
+    # Priority 1b: Single anti-dilution nudge if transcript grew another +300 KB after Level 1
+    # without `.handoff/CURRENT.md` being updated yet.
+    if (
+        prev_level == 1
+        and not state.get("reminded")
+        and size_bytes >= int(state.get("bytes", 0)) + REMIND_DELTA_BYTES
+        and not handoff_updated_since(workspaces, float(state.get("triggeredAt", 0.0)))
+    ):
+        state["reminded"] = True
+        save_state(st_path, state)
+        msg = (
+            f"[Context Watch] Context grew to ~{size_bytes // 1024} KB (~{est_k_tokens}k est. tokens) with no "
+            f"`.handoff/CURRENT.md` update yet. When closing this milestone, run `handoff-init` before suggesting a fresh session."
+        )
         return {"injectSteps": [{"systemMessage": {"systemMessage": msg}}]}
 
     # Priority 2: Smart phase-shift detection on moderately grown sessions (450 KB - 900 KB)
@@ -140,8 +173,8 @@ def evaluate(payload: dict) -> dict:
         save_state(st_path, state)
         msg = (
             f"[Context Watch] Detected a likely phase shift after {user_turns} turns (~{size_bytes // 1024} KB, ~{est_k_tokens}k est. tokens). "
-            f"If the previous phase's raw exploration is no longer needed, consider running `handoff-init` to record locked decisions "
-            f"in `.handoff/CURRENT.md` and offer a fresh session for the new phase.{hint}"
+            f"If the previous phase's raw exploration is no longer needed, run `handoff-init` to record locked decisions "
+            f"in `.handoff/CURRENT.md` before offering a fresh session for the new phase.{hint}"
         )
         return {"injectSteps": [{"systemMessage": {"systemMessage": msg}}]}
 
