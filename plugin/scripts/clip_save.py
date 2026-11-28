@@ -192,6 +192,8 @@ def render_markdown(data: dict, img_map: Dict[str, dict]) -> str:
 
 
 def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(
         prog="clip-save",
         description="Download original images and build a local Markdown archive from extracted Chrome JSON.",

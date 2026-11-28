@@ -25,14 +25,23 @@ from typing import List, Optional, Tuple
 CHROME_CANDIDATES = [
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
+    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
     shutil.which("google-chrome") or "",
     shutil.which("chromium") or "",
+    shutil.which("chrome") or "",
+    shutil.which("msedge") or "",
 ]
 
 SOFFICE_CANDIDATES = [
     shutil.which("soffice") or "",
     shutil.which("libreoffice") or "",
     "/Applications/LibreOffice.app/Contents/MacOS/soffice",
+    r"C:\Program Files\LibreOffice\program\soffice.exe",
+    r"C:\Program Files (x86)\LibreOffice\program\soffice.exe",
 ]
 
 VIEWPORT_PRESETS = {
@@ -198,11 +207,13 @@ def render_full_page_cdp(
     js = r"""
 const { spawn } = require('child_process');
 const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const [chrome, url, wStr, hStr, waitStr, outPath] = process.argv.slice(1);
 const width = Number(wStr), height = Number(hStr), waitMs = Number(waitStr);
 
 async function run() {
-  const userDataDir = fs.mkdtempSync('/tmp/rp-chrome-');
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rp-chrome-'));
   const proc = spawn(chrome, [
     '--headless=new', '--disable-gpu', '--hide-scrollbars',
     '--no-first-run', '--no-default-browser-check',
@@ -264,8 +275,8 @@ async function run() {
     fs.writeFileSync(outPath, Buffer.from(shot.data, 'base64'));
     ws.close();
   } finally {
-    try { proc.kill('SIGKILL'); } catch {}
-    await new Promise(r => setTimeout(r, 120));
+    try { proc.kill(process.platform === 'win32' ? undefined : 'SIGKILL'); } catch {}
+    await new Promise(r => setTimeout(r, 150));
     try { fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 60 }); } catch {}
   }
 }
@@ -370,7 +381,10 @@ for p in pageSpecs {
             if files:
                 return "macos-pdfkit", files
 
-    fail("Unable to render PDF.", "Install poppler (pdftoppm) or ensure macOS swift/PDFKit is available.")
+    fail(
+        "Unable to render PDF.",
+        "Install poppler (`brew install poppler` on macOS, `apt install poppler-utils` on Linux, or `winget install oschwartz10612.Poppler` on Windows).",
+    )
     return "", []
 
 
@@ -559,7 +573,7 @@ def cmd_doc(args: argparse.Namespace) -> None:
 
         fail(
             f"No renderer available for {ext}.",
-            "Install LibreOffice (`brew install --cask libreoffice`) for multi-page Office rendering.",
+            "Install LibreOffice (`brew install --cask libreoffice` on macOS or `winget install TheDocumentFoundation.LibreOffice` on Windows) for multi-page Office rendering.",
         )
 
     fail(f"Unsupported document extension: {ext}", "Supported: .pdf, .docx, .pptx, .xlsx, .md")
@@ -581,7 +595,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_html.add_argument("--full-page", action="store_true", help="Capture full scrollable page height.")
     p_html.add_argument("--wait-ms", type=int, default=1200, help="Render settle budget in ms (default: 1200).")
-    p_html.add_argument("--out", help="Output directory (default: /tmp/render-preview/<name>-<ts>).")
+    p_html.add_argument("--out", help="Output directory (default: <system-temp>/render-preview/<name>-<ts>).")
     p_html.set_defaults(func=cmd_html)
 
     p_pdf = sub.add_parser("pdf", help="Render selected PDF pages to PNG.")
@@ -603,6 +617,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = build_parser()
     args = parser.parse_args()
     args.func(args)

@@ -27,6 +27,16 @@ HARD_DENY_PATTERNS = [
         re.compile(r"\b(mkfs\.[a-z0-9]+|dd\s+[^\n]*\bof=/dev/disk)\b"),
         "Blocked raw disk formatting or overwrite command.",
     ),
+    (
+        re.compile(
+            r"(?i)\b(Remove-Item|ri|del|rd|rmdir)\b[^\n]*(-Recurse\b[^\n]*-Force\b|-Force\b[^\n]*-Recurse\b|/s\s+/q)[^\n]*(\s[A-Za-z]:\\(\*|\s|$|;)|\s\$env:USERPROFILE(\\|/|\s|$|;)|\s\$HOME(\\|/|\s|$|;)|\s~(\\|/|\s|$|;))"
+        ),
+        "Blocked catastrophic Windows recursive delete targeting drive root or user profile.",
+    ),
+    (
+        re.compile(r"(?i)\bformat(?:\.com)?\s+[A-Za-z]:(\s|$)"),
+        "Blocked Windows disk formatting command.",
+    ),
 ]
 
 FORCE_ASK_PATTERNS = [
@@ -47,12 +57,22 @@ FORCE_ASK_PATTERNS = [
         "Piping remote script directly into a shell; explicit confirmation required.",
     ),
     (
+        re.compile(r"(?i)\b(iwr|irm|Invoke-WebRequest|Invoke-RestMethod|curl)\b[^\n|]*\|\s*(iex|Invoke-Expression)\b"),
+        "Piping remote script directly into PowerShell Invoke-Expression; explicit confirmation required.",
+    ),
+    (
         re.compile(r"\bchmod\s+-R\s+777\b"),
         "Recursive `chmod 777` weakens filesystem permissions; explicit confirmation required.",
     ),
     (
         re.compile(r"\brm\s+-[a-zA-Z]*r[a-zA-Z]*\s+[^\n]*(~/?\.gemini|~/?\.agents|/(Users|home)/[^/\s]+/\.(gemini|agents))"),
         "Recursive delete inside ~/.gemini or ~/.agents; explicit confirmation required.",
+    ),
+    (
+        re.compile(
+            r"(?i)\b(Remove-Item|ri|rd|rmdir)\b[^\n]*(-Recurse\b|/s\b)[^\n]*(\.gemini|\.agents)"
+        ),
+        "Recursive delete inside ~/.gemini or ~/.agents on Windows; explicit confirmation required.",
     ),
 ]
 
@@ -70,6 +90,8 @@ def evaluate(cmd: str) -> dict:
 
 
 def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     try:
         payload = json.load(sys.stdin)
     except Exception:

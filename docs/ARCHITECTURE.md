@@ -20,8 +20,8 @@
 * **匹配器**：`run_command`
 * **性能**：纯 Python 标准库，单次执行约 15–25ms。
 * **分级策略**：
-  * `deny`（硬拦截）：递归删除根目录 `/`、家目录 `~` / `$HOME`，以及 `mkfs.*`、`dd ... of=/dev/disk`。
-  * `force_ask`（强制弹窗，即使开启了 `EAGER` 自动执行也必须人工确认）：`git push --force/-f/--force-with-lease`、`git reset --hard`、`git clean -fd`、`curl/wget ... | sh/bash/zsh`、`chmod -R 777`、递归删除 `~/.gemini` 或 `~/.agents`。
+  * `deny`（硬拦截）：递归删除根目录 `/`、家目录 `~` / `$HOME` / `$env:USERPROFILE`、盘符根目录（如 `Remove-Item -Recurse -Force C:\`、`rd /s /q C:\`），以及 `mkfs.*`、`dd ... of=/dev/disk`、`format C:`。
+  * `force_ask`（强制弹窗，即使开启了 `EAGER` 自动执行也必须人工确认）：`git push --force/-f/--force-with-lease`、`git reset --hard`、`git clean -fd`、`curl/wget ... | sh/bash/zsh`、PowerShell `iwr/irm ... | iex/Invoke-Expression`、`chmod -R 777`、递归删除 `~/.gemini` 或 `~/.agents`（含 PowerShell `Remove-Item -Recurse`）。
   * `allow`（放行）：其余全部正常命令，零额外打扰。
 
 ### 2.2 `PreInvocation` 上下文体量与阶段感知（`scripts/context_watch.py`）
@@ -29,7 +29,7 @@
 * **静默与防刷屏机制**：
   * 低于 `450 KB` 时直接返回 `{}`（零 token 注入、不触动 Prompt Cache）。
   * 同一阶段内处于 `450 KB – 900 KB` 的常规细节迭代同样返回 `{}`，保护热缓存。
-  * 每个触发档位（切阶段提醒 / Level 1 / Level 2）通过 `/tmp/agy-ctx-watch-<conversationId>.json` 记录，**同一会话每档最多触发一次**，绝不反复刷屏。
+  * 每个触发档位（切阶段提醒 / Level 1 / Level 2）通过 `<system-temp>/agy-ctx-watch-<conversationId>.json`（`tempfile.gettempdir()`）记录，**同一会话每档最多触发一次**，绝不反复刷屏。
 * **环境变量调优**（默认已针对 Gemini 4 Neon 1M 窗口与 ~500k 兜底经验校准）：
 
 | 环境变量 | 默认值 | 含义 |

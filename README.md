@@ -1,6 +1,6 @@
 # Antigravity + Gemini 4 Neon Workflow Kit
 
-一套面向 **Google Antigravity** 与 **Gemini 4 Neon** 的精简上下文工程与自动化工作流套件，可直接一键安装并迁移到任意 macOS / Linux 上的 Antigravity 环境。
+一套面向 **Google Antigravity** 与 **Gemini 4 Neon** 的精简上下文工程与自动化工作流套件，支持 **macOS / Linux / Windows** 一键安装并迁移到任意 Antigravity 环境。
 
 设计理念源自 Google DeepMind Staff Engineer Philipp Schmid（`@_philschmid`）总结的《5 Habits I changed when working with Gemini 4 Neon》，并结合 Antigravity 原生插件、生命周期 Hooks 与按需 Skill 体系完成工程化落地：
 
@@ -17,9 +17,9 @@
 | 层级 | 组件 | 路径 | 作用 |
 | :--- | :--- | :--- | :--- |
 | **全局规则** | `AGENTS.md` | `plugin/rules/AGENTS.md` | 一屏以内的 7 条跨会话核心原则（确认边界、长任务监控、一手核验、遵循局部风格、视觉自检、主动交接、简洁结论） |
-| **生命周期 Hooks** | `safety_guard.py`<br>`context_watch.py` | `plugin/hooks.json`<br>`plugin/scripts/` | `PreToolUse`：硬拦截删根/删家目录，对 `git push --force`、`git reset --hard`、`curl \| bash` 等强制弹窗确认<br>`PreInvocation`：零噪音监测会话体积与切阶段信号（450 KB 切阶段感知 / 900 KB 温和提醒 / 1.6 MB 强提醒） |
+| **生命周期 Hooks** | `safety_guard.py`<br>`context_watch.py` | `plugin/hooks.json`<br>`plugin/scripts/` | `PreToolUse`：硬拦截删根/删家目录（含 Windows PowerShell `Remove-Item -Recurse -Force` / `format`），对 `git push --force`、`git reset --hard`、`curl \| bash`、`irm \| iex` 等强制弹窗确认<br>`PreInvocation`：零噪音监测会话体积与切阶段信号（450 KB 切阶段感知 / 900 KB 温和提醒 / 1.6 MB 强提醒） |
 | **按需核心 Skills** | `phase-handoff`<br>`render-preview`<br>`clip-web` | `plugin/skills/` | 阶段交接自判与一轮直出、统一视觉渲染验收、通过 Chrome DevTools MCP 剪藏 X 长文/公众号/网页图文为本地离线 Markdown |
-| **全局 CLI 工具** | `render-preview`<br>`agy-doctor`<br>`clip-save`<br>`handoff-init` | 安装后软链至 `~/.local/bin/` | 4 个 Python 3 标准库零依赖脚本，直接支持命令行调用与 Agent 工具调用 |
+| **全局 CLI 工具** | `render-preview`<br>`agy-doctor`<br>`clip-save`<br>`handoff-init` | macOS/Linux 软链至 `~/.local/bin/`<br>Windows 生成 `%USERPROFILE%\.local\bin\*.cmd` | 4 个 Python 3 标准库零依赖脚本，直接支持命令行调用与 Agent 工具调用 |
 | **可选通用 Skills** | `grill-me`<br>`research` | `skills-optional/` | 参考 `mattpocock/skills`（MIT）优化的决策树前沿质询与一手信源调研技能，已清除跨平台幽灵引用并适配 Antigravity |
 
 ---
@@ -28,6 +28,7 @@
 
 ### 方式一：本地一键安装（30 秒）
 
+#### macOS / Linux
 ```bash
 git clone https://github.com/reworld/antigravity-gemini4-kit.git
 cd antigravity-gemini4-kit
@@ -40,13 +41,38 @@ cd antigravity-gemini4-kit
 * `./install.sh --force`：强制覆盖已存在的 `grill-me` / `research`
 * `./uninstall.sh`：一键卸载插件、Hooks 与 CLI 软链（加 `--remove-optional-skills` 连同可选技能一并移除）
 
+#### Windows（PowerShell，推荐）
+```powershell
+git clone https://github.com/reworld/antigravity-gemini4-kit.git
+cd antigravity-gemini4-kit
+.\install.ps1
+```
+
+常用参数：
+* `.\install.ps1 -DryRun`：仅预览变更，不改任何文件
+* `.\install.ps1 -PluginOnly`：只装插件与 4 个 `.cmd` CLI，不装 `grill-me` / `research`
+* `.\install.ps1 -Force`：强制覆盖已存在的 `grill-me` / `research`
+* `.\uninstall.ps1`：一键卸载插件、Hooks 与 `.cmd` 包装器（加 `-RemoveOptionalSkills` 一并移除可选技能）
+
+> **Windows 自动适配说明**：`install.ps1` 会自动探测真实 Python 3.9+（跳过 Microsoft Store `WindowsApps\python3.exe` 占位符）、将已安装 `hooks.json` 改写为 Python 绝对路径，并在 `%USERPROFILE%\.local\bin\` 生成 PowerShell 可直接调用的 `.cmd` 包装器。如习惯 Git Bash，运行 `./install.sh` 也会自动触发同等 Windows 适配（切勿使用 WSL `bash` 运行）。
+
 安装脚本会自动备份原有 `~/.gemini/config/config.json` 为 `config.json.bak`，合并启用 `gemini4-workflow`，并在末尾自动跑一遍 `agy-doctor` 体检。**新开一个 Antigravity 会话即可生效。**
 
-### 方式二：让目标机器上的 Antigravity 自动完成迁移（推荐）
+### 方式二：让目标机器上的 Antigravity 自动完成迁移（推荐，分端复制）
 
-在新机器上打开 Antigravity，直接发下面这段提示词即可：
+按目标机器操作系统直接复制对应提示词发给 Antigravity：
 
-> 请克隆私有仓库 `https://github.com/reworld/antigravity-gemini4-kit.git` 到本地并运行 `./install.sh`，然后执行 `agy-doctor` 检查我当前机器的 Antigravity 配置；对照 `docs/MIGRATION_GUIDE.md` 列出本机存在的重复 MCP、重复 Skill、高噪音插件与项目专属 Skill 迁移建议，等我确认后再清理。
+#### macOS / Linux 专用提示词
+> 请帮我把 `antigravity-gemini4-kit` 迁移并落到本机（macOS / Linux）：
+> 1. 克隆 `https://github.com/reworld/antigravity-gemini4-kit.git` 到本地并运行 `./install.sh`。
+> 2. 执行 `agy-doctor`，对照 `docs/MIGRATION_GUIDE.md` 列出本机存在的重复 MCP、重复 Skill、高噪音插件、陈旧权限与项目专属 Skill 迁移建议（如发现疑似项目专属 Skill，先核查其来源与已注册项目归属）。
+> 3. 先输出清理与迁移清单等我确认，不要未经确认直接删文件；确认后再执行清理并复跑 `agy-doctor`、安全守卫与 `render-preview` 验收。
+
+#### Windows 专用提示词
+> 请帮我把 `antigravity-gemini4-kit` 迁移并落到本机（Windows）：
+> 1. 克隆 `https://github.com/reworld/antigravity-gemini4-kit.git` 到本地，在 PowerShell 中运行 `.\install.ps1`（自动识别真实 Python 3.9+ 避开 Microsoft Store `python3` 占位符、生成 `%USERPROFILE%\.local\bin\*.cmd` 包装器并修补本地 `hooks.json`；请勿使用 WSL bash 运行）。
+> 2. 执行 `agy-doctor`，对照 `docs/MIGRATION_GUIDE.md` 列出本机存在的重复 MCP、重复 Skill、高噪音插件、陈旧权限与项目专属 Skill 迁移建议（如发现疑似项目专属 Skill，先核查其来源与本地项目路径，确认有价值再建议下沉）。
+> 3. 先输出清理与迁移清单等我确认，不要未经确认直接删文件；确认后再执行清理，并复跑 `agy-doctor`、安全守卫与 `render-preview html` 验收（如安装或修改了 `hooks.json`，新 Hook 会在下一条消息或新开会话后生效）。
 
 ---
 
@@ -66,9 +92,9 @@ render-preview html http://127.0.0.1:5173 --viewport desktop --wait-ms 2000
 render-preview pdf ./report.pdf --pages 1-5 --dpi 144
 render-preview doc ./report.docx --pages 1-5
 ```
-* HTML 全页高清截图自动使用本机 Chrome + Node 24 原生 CDP（无需安装 Playwright）。
-* PDF 渲染优先用 `pdftoppm`，在 macOS 上自动回退原生 PDFKit（无需额外安装依赖）。
-* Office 文档（`.docx` / `.pptx` / `.xlsx`）在装有 LibreOffice 时支持多页高清渲染，未装时在 macOS 自动回退 QuickLook 预览。
+* HTML 全页高清截图自动使用本机 Chrome / Edge + Node 20+ 原生 CDP（无需安装 Playwright，支持 macOS / Linux / Windows）。
+* PDF 渲染优先用 `pdftoppm`（Linux `apt install poppler-utils` / macOS `brew install poppler` / Windows `winget install oschwartz10612.Poppler`），在 macOS 上自动回退原生 PDFKit。
+* Office 文档（`.docx` / `.pptx` / `.xlsx`）在装有 LibreOffice（macOS `brew install --cask libreoffice` / Windows `winget install TheDocumentFoundation.LibreOffice`）时支持多页高清渲染，未装时在 macOS 自动回退 QuickLook 预览。
 
 ### 3. 一轮直出阶段交接文档
 ```bash

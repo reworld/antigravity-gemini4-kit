@@ -29,11 +29,29 @@ echo "==> Removing plugin directory ${PLUGIN_DEST}"
 rm -rf "${PLUGIN_DEST}"
 
 echo "==> Removing CLI symlinks from ${BIN_DEST}"
-rm -f "${BIN_DEST}/render-preview" "${BIN_DEST}/agy-doctor" "${BIN_DEST}/clip-save" "${BIN_DEST}/handoff-init"
+rm -f "${BIN_DEST}/render-preview" "${BIN_DEST}/agy-doctor" "${BIN_DEST}/clip-save" "${BIN_DEST}/handoff-init" \
+      "${BIN_DEST}/render-preview.cmd" "${BIN_DEST}/agy-doctor.cmd" "${BIN_DEST}/clip-save.cmd" "${BIN_DEST}/handoff-init.cmd"
+
+find_python() {
+  local cand
+  for cand in python3 python; do
+    if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import sys; assert sys.version_info >= (3, 9)' >/dev/null 2>&1; then
+      echo "$cand"
+      return 0
+    fi
+  done
+  if command -v py >/dev/null 2>&1 && py -3 -c 'import sys; assert sys.version_info >= (3, 9)' >/dev/null 2>&1; then
+    echo "py -3"
+    return 0
+  fi
+  echo "ERROR: No usable Python 3.9+ found." >&2
+  exit 1
+}
 
 if [[ -f "${CONFIG_JSON}" ]]; then
   echo "==> Removing ${PLUGIN_NAME} entry from ${CONFIG_JSON}"
-  python3 - "${CONFIG_JSON}" "${PLUGIN_NAME}" <<'PY'
+  PYTHON_CMD="$(find_python)"
+  ${PYTHON_CMD} - "${CONFIG_JSON}" "${PLUGIN_NAME}" <<'PY'
 import json, shutil, sys
 from pathlib import Path
 

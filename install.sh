@@ -44,6 +44,35 @@ run() {
   fi
 }
 
+IS_WINDOWS=0
+case "$(uname -s 2>/dev/null || echo "")" in
+  MINGW*|MSYS*|CYGWIN*) IS_WINDOWS=1 ;;
+esac
+
+find_python() {
+  local cand
+  for cand in python3 python; do
+    if command -v "$cand" >/dev/null 2>&1; then
+      if "$cand" -c 'import sys; assert sys.version_info >= (3, 9)' >/dev/null 2>&1; then
+        echo "$cand"
+        return 0
+      fi
+    fi
+  done
+  if [[ "$IS_WINDOWS" -eq 1 ]] && command -v py >/dev/null 2>&1; then
+    if py -3 -c 'import sys; assert sys.version_info >= (3, 9)' >/dev/null 2>&1; then
+      echo "py -3"
+      return 0
+    fi
+  fi
+  echo "ERROR: No usable Python 3.9+ found (on Windows, prefer .\\install.ps1 or ensure real python is in PATH)." >&2
+  exit 1
+}
+
+PYTHON_CMD="$(find_python)"
+PYTHON_EXE="$(${PYTHON_CMD} -c 'import sys; print(sys.executable)')"
+echo "==> Using Python: ${PYTHON_EXE}"
+
 echo "==> Installing ${PLUGIN_NAME} into ${PLUGIN_DEST}"
 run mkdir -p "${PLUGIN_DEST}" "${BIN_DEST}" "$(dirname "${CONFIG_JSON}")"
 
@@ -56,6 +85,28 @@ else
   find "${PLUGIN_DEST}" -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true
   find "${PLUGIN_DEST}" -name ".DS_Store" -delete 2>/dev/null || true
   chmod +x "${PLUGIN_DEST}/scripts/"*.py
+  if [[ "$IS_WINDOWS" -eq 1 && -f "${PLUGIN_DEST}/hooks.json" ]]; then
+    ${PYTHON_CMD} - "${PLUGIN_DEST}/hooks.json" "${PYTHON_EXE}" <<'PY'
+import json, re, sys
+from pathlib import Path
+
+hooks_path = Path(sys.argv[1])
+py_exe = sys.argv[2]
+py_cmd = f'"{py_exe}"' if " " in py_exe else py_exe
+data = json.loads(hooks_path.read_text(encoding="utf-8"))
+for hook_cfg in data.values():
+    if not isinstance(hook_cfg, dict):
+        continue
+    for phase in ("PreToolUse", "PostToolUse", "PreInvocation", "PostInvocation"):
+        for entry in hook_cfg.get(phase, []) or []:
+            sub = entry.get("hooks", [entry]) if isinstance(entry, dict) else []
+            for h in sub:
+                if isinstance(h, dict) and isinstance(h.get("command"), str):
+                    h["command"] = re.sub(r"^python3(?=\s)", lambda _: py_cmd, h["command"])
+hooks_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+print(f"Patched {hooks_path} to use {py_exe}")
+PY
+  fi
 fi
 
 echo "==> Symlinking CLI tools into ${BIN_DEST}"
@@ -64,11 +115,32 @@ run ln -sf "${PLUGIN_DEST}/scripts/agy_doctor.py" "${BIN_DEST}/agy-doctor"
 run ln -sf "${PLUGIN_DEST}/scripts/clip_save.py" "${BIN_DEST}/clip-save"
 run ln -sf "${PLUGIN_DEST}/scripts/handoff_init.py" "${BIN_DEST}/handoff-init"
 
+if [[ "$IS_WINDOWS" -eq 1 && "$DRY_RUN" -eq 0 ]]; then
+  ${PYTHON_CMD} - "${BIN_DEST}" "${PLUGIN_DEST}/scripts" "${PYTHON_EXE}" <<'PY'
+import sys
+from pathlib import Path
+
+bin_dir = Path(sys.argv[1])
+scripts_dir = Path(sys.argv[2])
+py_exe = sys.argv[3]
+cli_map = {
+    "render-preview": "render_preview.py",
+    "agy-doctor": "agy_doctor.py",
+    "clip-save": "clip_save.py",
+    "handoff-init": "handoff_init.py",
+}
+for cli, py_name in cli_map.items():
+    target = scripts_dir / py_name
+    (bin_dir / f"{cli}.cmd").write_text(f'@echo off\r\n"{py_exe}" "{target}" %*\r\n', encoding="utf-8")
+print(f"Created Windows .cmd wrappers in {bin_dir}")
+PY
+fi
+
 echo "==> Enabling plugin in ${CONFIG_JSON}"
 if [[ "$DRY_RUN" -eq 1 ]]; then
   echo "[dry-run] merge plugins.${PLUGIN_NAME}.enabled=true into ${CONFIG_JSON}"
 else
-  python3 - "${CONFIG_JSON}" "${PLUGIN_NAME}" <<'PY'
+  ${PYTHON_CMD} - "${CONFIG_JSON}" "${PLUGIN_NAME}" <<'PY'
 import json, shutil, sys
 from pathlib import Path
 
@@ -123,7 +195,7 @@ esac
 if [[ "$DRY_RUN" -eq 0 ]]; then
   echo ""
   echo "==> Running agy-doctor to verify your Antigravity configuration"
-  "${BIN_DEST}/agy-doctor" || true
+  ${PYTHON_CMD} "${PLUGIN_DEST}/scripts/agy_doctor.py" || true
 fi
 
 echo ""

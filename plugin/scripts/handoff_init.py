@@ -150,6 +150,8 @@ def spawn_antigravity_session(title: str, prompt_text: str, model: Optional[str]
 
 
 def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(
         prog="handoff-init",
         description="Create or update .handoff/CURRENT.md in one call with verified paths and optional session spawn.",

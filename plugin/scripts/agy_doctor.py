@@ -12,6 +12,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import sys
 from collections import Counter
 from pathlib import Path
@@ -211,6 +212,32 @@ def run_audit(workspace: Path, max_skill_lines: int, max_desc_chars: int) -> dic
             f"Found {len(multiline_grants)} bloated/multiline entries in globalPermissionGrants.allow (consider pruning)."
         )
 
+    # 6. Windows hook python3 alias audit
+    if os.name == "nt":
+        py3_path = shutil.which("python3") or ""
+        py3_is_stub = (not py3_path) or ("windowsapps" in py3_path.lower())
+        if py3_is_stub:
+            for p in active_plugins:
+                hpath = p / "hooks.json"
+                if not hpath.exists():
+                    continue
+                hdata, herr = load_json_safe(hpath)
+                if herr:
+                    errors.append(herr)
+                    continue
+                for hname, hcfg in hdata.items():
+                    if not isinstance(hcfg, dict) or hcfg.get("enabled") is False:
+                        continue
+                    for phase in ("PreToolUse", "PostToolUse", "PreInvocation", "PostInvocation"):
+                        for entry in hcfg.get(phase, []) or []:
+                            sub = entry.get("hooks", [entry]) if isinstance(entry, dict) else []
+                            for h in sub:
+                                cmd = h.get("command", "") if isinstance(h, dict) else ""
+                                if isinstance(cmd, str) and re.match(r"^python3(\s|$)", cmd.strip()):
+                                    errors.append(
+                                        f"Windows hook '{p.name}/{hname}' invokes bare 'python3', which resolves to Microsoft Store alias or is missing. Re-run .\\install.ps1 or replace with the absolute python.exe path in {hpath}."
+                                    )
+
     return {
         "ok": len(errors) == 0,
         "summary": {
@@ -264,6 +291,8 @@ def print_human(report: dict) -> None:
 
 
 def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(
         prog="agy-doctor",
         description="Audit Antigravity rules, MCPs, skills, and permissions for context bloat and duplicates.",
