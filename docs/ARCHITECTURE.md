@@ -1,0 +1,51 @@
+# 架构与调优说明（Architecture）
+
+## 1. 与《5 Habits I changed when working with Gemini 4 Neon》的映射关系
+
+| 原文习惯 | 核心痛点 | 本套件对应实现 |
+| :--- | :--- | :--- |
+| **1. 删除死板规则** | 历史禁令与当前请求冲突，白耗思考 token | [AGENTS.md](../plugin/rules/AGENTS.md) 仅 7 条通用准则（<300 tokens），用“匹配周边风格”替代硬性禁令 |
+| **2. 工具规则只写一次 + 输出受控** | 提示词与工具描述重复，大段 stdout 污染上下文 | 4 个 CLI 均自带强类型 `argparse` 接口、明确报错与精简 JSON 输出；`PreToolUse` 安全守卫用确定性脚本替代口头反复叮嘱 |
+| **3. 按需加载轻量 Skill** | 臃肿的项目文档和首轮全量 Skill 挤压有效上下文 | 全部技能采用“一句话触发边界 + 按需读取”；配 `agy-doctor` 持续监控超长 `SKILL.md` 与重复项 |
+| **4. 视觉参考与验收闭环** | 文字描述 UI/排版误差大，交付前缺乏看图检查 | `render-preview` CLI + 轻量 `render-preview` Skill，一键产出 PNG 并强制 `read_file` 看图核验 |
+| **5. 阶段交接替代中途压缩** | 中途压缩破坏 Prompt Cache 且丢失行级细节 | `context_watch.py`（阶段 + 体量双感知）+ `handoff-init`（一轮直出 `.handoff/CURRENT.md` + 归档） |
+
+---
+
+## 2. Hooks 生命周期设计
+
+配置文件位于 `plugin/hooks.json`，严格遵循 Antigravity 原生插件规范（置于插件根目录，运行目录为插件根）。
+
+### 2.1 `PreToolUse` 安全守卫（`scripts/safety_guard.py`）
+* **匹配器**：`run_command`
+* **性能**：纯 Python 标准库，单次执行约 15–25ms。
+* **分级策略**：
+  * `deny`（硬拦截）：递归删除根目录 `/`、家目录 `~` / `$HOME`，以及 `mkfs.*`、`dd ... of=/dev/disk`。
+  * `force_ask`（强制弹窗，即使开启了 `EAGER` 自动执行也必须人工确认）：`git push --force/-f/--force-with-lease`、`git reset --hard`、`git clean -fd`、`curl/wget ... | sh/bash/zsh`、`chmod -R 777`、递归删除 `~/.gemini` 或 `~/.agents`。
+  * `allow`（放行）：其余全部正常命令，零额外打扰。
+
+### 2.2 `PreInvocation` 上下文体量与阶段感知（`scripts/context_watch.py`）
+* **读取信号**：本地直接统计 `transcript_full.jsonl`（回退 `transcript.jsonl`）字节数、用户对话轮数以及 `lastUserInput` 是否包含切阶段意图（如“原型已确认”、“开始写 PRD”、“进入下一阶段”、“写复盘”等）。
+* **静默与防刷屏机制**：
+  * 低于 `450 KB` 时直接返回 `{}`（零 token 注入、不触动 Prompt Cache）。
+  * 同一阶段内处于 `450 KB – 900 KB` 的常规细节迭代同样返回 `{}`，保护热缓存。
+  * 每个触发档位（切阶段提醒 / Level 1 / Level 2）通过 `/tmp/agy-ctx-watch-<conversationId>.json` 记录，**同一会话每档最多触发一次**，绝不反复刷屏。
+* **环境变量调优**（默认已针对 Gemini 4 Neon 1M 窗口与 ~500k 兜底经验校准）：
+
+| 环境变量 | 默认值 | 含义 |
+| :--- | :--- | :--- |
+| `AGY_CTX_PHASE_BYTES` | `450000`（~130k tokens） | 启用切阶段感知的最低会话体积 |
+| `AGY_CTX_PHASE_TURNS` | `6` | 启用切阶段感知的最低用户轮数 |
+| `AGY_CTX_MODERATE_BYTES` | `900000`（~260k tokens） | Level 1 温和提醒阈值（收尾当前里程碑后评估交接） |
+| `AGY_CTX_HEAVY_BYTES` | `1600000`（~450k tokens） | Level 2 强建议交接阈值（贴近 500k 线，避免中途压缩） |
+
+---
+
+## 3. 阶段交接文件生命周期（`.handoff/CURRENT.md`）
+
+1. **单一活跃文件**：每个工作区始终维护唯一的 `.handoff/CURRENT.md`，避免多个带日期文件导致新会话不知该读哪一份。
+2. **一轮直出**：`handoff-init` 接受 `--goal`、`--decision`、`--key-file`、`--verified`、`--risk`、`--next`，模型单次工具调用即可落盘完整定稿（约 20–35 行），无需再二次编辑。
+3. **增量更新与自动归档**：当 `.handoff/CURRENT.md` 已存在时，再次调用 `handoff-init` 会：
+   * 先把上一版原样备份到 `.handoff/archive/YYYYMMDD-HHMMSS-<旧主题>.md`；
+   * 自动提取并合并去重上一版 `## 2. 已锁定决策` 中的条目（如需清空重来可传 `--replace-decisions`）；
+   * 自动输出新会话的一句话开场指令 `suggestedOpener`。
