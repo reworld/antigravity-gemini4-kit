@@ -45,18 +45,20 @@
 ### 2.3 `Stop` 交接兜底守卫（`scripts/handoff_guard.py`）
 * **触发时机**：仅在正常结束本轮（`terminationReason == "NO_TOOL_CALL"`）且 `continuationActive` 为 `false` 时执行。
 * **解决痛点**：防止模型口头建议“新开干净会话”，却忘了先运行 `handoff-init` 落盘 `.handoff/CURRENT.md`，导致新会话起步扑空。
-* **实现与防死循环保障**：
+* **实现与防误报/防死循环保障**：
   * 仅从 `transcript.jsonl` 末尾读取最后 `64 KB` 定位最新最终回复（纯标准库，耗时 <15ms）。
-  * **仅当**回复正文明确建议新开/切换干净会话 **且** 工作区不存在在本会话期间更新过的 `.handoff/CURRENT.md` 时，返回 `{"decision": "continue", "reason": ...}` 要求先跑 `handoff-init` 再结束。
+  * 匹配前自动剔除代码块、行内代码、Markdown 引用块与单行引号引用，避免讨论交接机制本身时触发误报，并放行明确的前置下一步确认提问。
+  * **仅当**正文存在直接可操作的新开会话建议 **且** 工作区不存在在本会话期间更新过的 `.handoff/CURRENT.md` 时，返回 `{"decision": "continue", "reason": ...}`。
   * 严格检查 `continuationActive` 杜绝死循环；异常或非正常终止一律 fail-open 返回 `{}`。
 
 ---
 
 ## 3. 阶段交接文件生命周期（`.handoff/CURRENT.md`）
 
-1. **单一活跃文件**：每个工作区始终维护唯一的 `.handoff/CURRENT.md`，避免多个带日期文件导致新会话不知该读哪一份。
-2. **一轮直出与语言自适应**：`handoff-init` 接受 `--goal`、`--decision`、`--key-file`、`--verified`、`--risk`、`--next`（并按输入自动适配中英文模板，或显式传 `--lang zh|en`），单次工具调用即可落盘完整定稿（约 20–35 行），无需二次编辑。
-3. **增量更新与自动归档**：当 `.handoff/CURRENT.md` 已存在时，再次调用 `handoff-init` 会：
+1. **先确认下一步方向**：当用户尚未明确下一步要做什么时，`phase-handoff` 会在同一轮内先通过 `ask_question` 弹出 2–3 个具体推荐项 + “暂时没想好”阶段沉淀项 + UI 自带 `Other` 手动输入；若用户已明确下一步，则直接跳过提问。
+2. **单一活跃文件**：每个工作区始终维护唯一的 `.handoff/CURRENT.md`，避免多个带日期文件导致新会话不知该读哪一份。
+3. **详实本期笔记 + 差异化下期衔接**：`handoff-init` 接受 `--goal`、`--note`、`--decision`、`--key-file`、`--verified`、`--risk`、`--next` 以及 `--tbd` / `--candidate`（按输入自动适配中英文模板，或显式传 `--lang zh|en`）。无论下一步是否已定，本期任务笔记都保持同样详实；`--tbd` 模式下会自动生成候选方向清单与“先恢复上下文、暂不动代码”的安全 `suggestedOpener`。
+4. **增量更新与自动归档**：当 `.handoff/CURRENT.md` 已存在时，再次调用 `handoff-init` 会：
    * 先把上一版原样备份到 `.handoff/archive/YYYYMMDD-HHMMSS-<旧主题>.md`；
-   * 自动提取并合并去重上一版 `## 2.` 已锁定决策中的条目（如需清空重来可传 `--replace-decisions`）；
-   * 自动输出新会话的一句话开场指令 `suggestedOpener`。
+   * 自动兼容新旧版模板（`## 2.` / `## 3.`），提取并合并去重上一版已锁定决策（如需清空重来可传 `--replace-decisions`）；
+   * 自动输出适配当前模式的 `suggestedOpener`。

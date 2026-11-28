@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Create or update the canonical workspace handoff file (.handoff/CURRENT.md) in one call.
 
-- Pass typed flags (--goal, --decision, --key-file, --verified, --risk, --next) to write
-  a complete, concise handoff directly without a second edit turn.
+- Pass typed flags (--goal, --note, --decision, --key-file, --verified, --risk, --next)
+  to write a complete, concise handoff directly without a second edit turn.
+- Supports both confirmed next-step mode and TBD/checkpoint mode (--tbd + --candidate)
+  so session notes stay equally detailed while next-phase framing and suggestedOpener adapt.
 - Automatically preserves prior locked decisions and archives previous CURRENT.md on update.
 - Optionally spawns a fresh Antigravity conversation via local ConversationService.
 """
@@ -86,16 +88,22 @@ def scan_recent_files(workspace: Path, limit: int) -> List[Tuple[float, str]]:
     return found[:limit]
 
 
-def extract_section_bullets(text: str, heading_prefix: str) -> List[str]:
-    m = re.search(rf"^##\s*{re.escape(heading_prefix)}[^\n]*\n(.*?)(?=^##\s|\Z)", text, re.S | re.M)
-    if not m:
-        return []
-    bullets = []
-    for line in m.group(1).splitlines():
-        s = line.strip()
-        if s.startswith(("- ", "* ")) and not s.startswith("- <"):
-            bullets.append(s[2:].strip())
-    return bullets
+def extract_prior_decisions(text: str) -> List[str]:
+    """Extract locked decisions from both v1 (## 2.) and v2 (## 3.) handoff templates."""
+    for pattern in (
+        r"^##\s*(?:\d+\.\s*)?(?:已锁定决策|Locked Decisions)[^\n]*\n(.*?)(?=^##\s|\Z)",
+        r"^##\s*2\.[^\n]*\n(.*?)(?=^##\s|\Z)",
+    ):
+        m = re.search(pattern, text, re.S | re.M | re.I)
+        if m:
+            bullets = []
+            for line in m.group(1).splitlines():
+                s = line.strip()
+                if s.startswith(("- ", "* ")) and not s.startswith("- <"):
+                    bullets.append(s[2:].strip())
+            if bullets:
+                return bullets
+    return []
 
 
 def extract_old_topic(text: str) -> str:
@@ -166,12 +174,16 @@ def main() -> None:
     parser.add_argument("--lang", choices=["auto", "en", "zh"], default="auto", help="Output template language (default: auto).")
     parser.add_argument("--workspace", default=".", help="Workspace directory (default: current directory).")
     parser.add_argument("--goal", help="1-2 sentence goal and current scope boundary.")
+    parser.add_argument("--note", action="append", default=[], help="Session progress/summary note (repeatable).")
     parser.add_argument("--decision", action="append", default=[], help="Locked decision (repeatable).")
     parser.add_argument("--replace-decisions", action="store_true", help="Do not merge prior locked decisions.")
     parser.add_argument("--key-file", action="append", default=[], help="Exact key file path + role (repeatable).")
     parser.add_argument("--verified", action="append", default=[], help="Verified check/result (repeatable).")
     parser.add_argument("--risk", action="append", default=[], help="Open issue or risk (repeatable).")
-    parser.add_argument("--next", dest="next_steps", action="append", default=[], help="Next stage action (repeatable).")
+    parser.add_argument("--next", dest="next_steps", action="append", default=[], help="Confirmed next stage action (repeatable).")
+    parser.add_argument("--candidate", action="append", default=[], help="Recommended candidate next direction when next step is open/TBD (repeatable).")
+    parser.add_argument("--next-status", choices=["confirmed", "open"], default="confirmed", help="Whether next direction is confirmed or open/TBD (default: confirmed).")
+    parser.add_argument("--tbd", action="store_true", help="Shorthand for --next-status open (checkpoint handoff when user hasn't decided next step yet).")
     parser.add_argument("--recent", type=int, default=8, help="Fallback recent files when --key-file omitted (default: 8).")
     parser.add_argument("--out", help="Custom output path (default: <workspace>/.handoff/CURRENT.md).")
     parser.add_argument("--no-archive", action="store_true", help="Do not archive previous CURRENT.md when updating.")
@@ -179,10 +191,19 @@ def main() -> None:
     parser.add_argument("--spawn-model", help="Optional model alias/ID for --spawn-session.")
     args = parser.parse_args()
 
-    probe_text = " ".join([args.topic, args.from_phase, args.to_phase, args.goal or "", *args.decision, *args.next_steps])
+    next_status = "open" if (args.tbd or args.next_status == "open" or (args.candidate and not args.next_steps)) else "confirmed"
+
+    probe_text = " ".join(
+        [args.topic, args.from_phase, args.to_phase, args.goal or "", *args.note, *args.decision, *args.next_steps, *args.candidate]
+    )
     use_zh = (args.lang == "zh") or (args.lang == "auto" and has_cjk(probe_text))
     from_phase = args.from_phase or ("当前阶段" if use_zh else "Current Phase")
-    to_phase = args.to_phase or ("下一阶段" if use_zh else "Next Phase")
+    if args.to_phase:
+        to_phase = args.to_phase
+    elif next_status == "open":
+        to_phase = "待定（阶段收尾）" if use_zh else "TBD (Checkpoint)"
+    else:
+        to_phase = "下一阶段" if use_zh else "Next Phase"
 
     ws = Path(args.workspace).expanduser().resolve()
     if not ws.exists():
@@ -201,7 +222,7 @@ def main() -> None:
         action = "updated"
         old_text = out_path.read_text(encoding="utf-8", errors="replace")
         if not args.replace_decisions:
-            prior_decisions = extract_section_bullets(old_text, "2.")
+            prior_decisions = extract_prior_decisions(old_text)
         if not args.no_archive:
             old_topic = slugify(extract_old_topic(old_text))
             archive_dir = out_path.parent / "archive"
@@ -213,12 +234,16 @@ def main() -> None:
 
     branch, git_changes = git_info(ws)
     merged_decisions = dedupe_keep_order(prior_decisions + args.decision)
+    notes = dedupe_keep_order(args.note)
+    candidates = dedupe_keep_order(args.candidate)
+    next_steps = dedupe_keep_order(args.next_steps)
 
     lines = [
         f"# Handoff: {args.topic} ({from_phase} -> {to_phase})",
         "",
         f"- **Workspace**: `{ws}`",
         f"- **Updated**: {time.strftime('%Y-%m-%d %H:%M')}",
+        f"- **Next Direction**: {'待定（阶段沉淀）' if (use_zh and next_status == 'open') else ('已确认' if use_zh else ('TBD (Checkpoint)' if next_status == 'open' else 'Confirmed'))}",
     ]
     if branch:
         lines.append(f"- **Git Branch**: `{branch}`")
@@ -227,14 +252,21 @@ def main() -> None:
         lines.extend(["", "## 1. 当前目标"])
         lines.append(f"- {args.goal.strip()}" if args.goal else "- <1-2 句说明最终要达成的目标与当前边界>")
 
-        lines.extend(["", "## 2. 已锁定决策"])
+        lines.extend(["", "## 2. 本期任务笔记"])
+        if notes:
+            for n in notes:
+                lines.append(f"- {n}")
+        else:
+            lines.append("- <本期已完成内容、核心发现与阶段状态摘要>")
+
+        lines.extend(["", "## 3. 已锁定决策"])
         if merged_decisions:
             for d in merged_decisions:
                 lines.append(f"- {d}")
         else:
             lines.append("- <已确认的方案/口径/取舍，附一句依据>")
 
-        lines.extend(["", "## 3. 关键文件与锚点"])
+        lines.extend(["", "## 4. 关键文件与锚点"])
         if args.key_file:
             for kf in dedupe_keep_order(args.key_file):
                 lines.append(f"- {kf}")
@@ -250,7 +282,7 @@ def main() -> None:
             else:
                 lines.append("- <补充关键文件路径与行号>")
 
-        lines.extend(["", "## 4. 已完成验证与未决项"])
+        lines.extend(["", "## 5. 已完成验证与未决项"])
         if args.verified:
             for v in args.verified:
                 lines.append(f"- 已验证：{v}")
@@ -262,27 +294,50 @@ def main() -> None:
         else:
             lines.append("- 待解决 / 风险：无")
 
-        lines.extend(["", "## 5. 下一阶段首要动作"])
-        if args.next_steps:
-            for idx, step in enumerate(args.next_steps, 1):
-                lines.append(f"{idx}. {step}")
+        if next_status == "open":
+            lines.extend(["", "## 6. 下一阶段待定与候选方向"])
+            lines.append("- 当前状态：下一步方向尚未敲定；新会话启动后先恢复上下文，不要直接修改代码，待用户指定或确认方向后再执行。")
+            open_options = dedupe_keep_order(candidates + next_steps)
+            if open_options:
+                for idx, opt in enumerate(open_options, 1):
+                    lines.append(f"{idx}. 候选方向：{opt}")
+            else:
+                lines.append("1. 候选方向：<可补充 1-3 个后续可选切入点>")
+            opener = (
+                f"请先阅读 {out_path} 恢复本期任务笔记与已锁定决策，先不要直接修改代码；"
+                f"等我告知新方向，或先结合其中的候选方向和我确认下一步。"
+            )
         else:
-            lines.append("1. <新会话第一步具体要做什么>")
+            lines.extend(["", "## 6. 下一阶段首要动作"])
+            if next_steps:
+                for idx, step in enumerate(next_steps, 1):
+                    lines.append(f"{idx}. {step}")
+            else:
+                lines.append("1. <新会话第一步具体要做什么>")
+            if candidates:
+                lines.append(f"- 备选延伸方向：{'；'.join(candidates)}")
 
-        first_action = args.next_steps[0] if args.next_steps else to_phase
-        opener = f"请先阅读 {out_path}，基于其中已锁定的决策继续下一阶段：{first_action}"
+            first_action = next_steps[0] if next_steps else to_phase
+            opener = f"请先阅读 {out_path}，基于本期任务笔记与已锁定决策继续下一阶段：{first_action}"
     else:
         lines.extend(["", "## 1. Current Goal"])
         lines.append(f"- {args.goal.strip()}" if args.goal else "- <1-2 sentences describing the target outcome and scope boundary>")
 
-        lines.extend(["", "## 2. Locked Decisions"])
+        lines.extend(["", "## 2. Session Notes"])
+        if notes:
+            for n in notes:
+                lines.append(f"- {n}")
+        else:
+            lines.append("- <Key accomplishments, findings, and current milestone status>")
+
+        lines.extend(["", "## 3. Locked Decisions"])
         if merged_decisions:
             for d in merged_decisions:
                 lines.append(f"- {d}")
         else:
             lines.append("- <Confirmed architecture/approach/trade-off with brief rationale>")
 
-        lines.extend(["", "## 3. Key Files & Anchors"])
+        lines.extend(["", "## 4. Key Files & Anchors"])
         if args.key_file:
             for kf in dedupe_keep_order(args.key_file):
                 lines.append(f"- {kf}")
@@ -298,7 +353,7 @@ def main() -> None:
             else:
                 lines.append("- <Add key file paths and line ranges>")
 
-        lines.extend(["", "## 4. Verification & Open Risks"])
+        lines.extend(["", "## 5. Verification & Open Risks"])
         if args.verified:
             for v in args.verified:
                 lines.append(f"- Verified: {v}")
@@ -310,15 +365,31 @@ def main() -> None:
         else:
             lines.append("- Open / Risk: None")
 
-        lines.extend(["", "## 5. First Actions for Next Phase"])
-        if args.next_steps:
-            for idx, step in enumerate(args.next_steps, 1):
-                lines.append(f"{idx}. {step}")
+        if next_status == "open":
+            lines.extend(["", "## 6. Next Phase TBD & Candidate Directions"])
+            lines.append("- Status: Next direction is not decided yet; restore context in the fresh session and do not edit code until the user chooses or specifies a direction.")
+            open_options = dedupe_keep_order(candidates + next_steps)
+            if open_options:
+                for idx, opt in enumerate(open_options, 1):
+                    lines.append(f"{idx}. Candidate: {opt}")
+            else:
+                lines.append("1. Candidate: <Add 1-3 potential follow-up directions>")
+            opener = (
+                f"Please read {out_path} first to restore the session notes and locked decisions. "
+                f"Do not modify code yet; wait for my next direction or confirm one of the candidate next steps with me."
+            )
         else:
-            lines.append("1. <Concrete first step for the fresh session>")
+            lines.extend(["", "## 6. First Actions for Next Phase"])
+            if next_steps:
+                for idx, step in enumerate(next_steps, 1):
+                    lines.append(f"{idx}. {step}")
+            else:
+                lines.append("1. <Concrete first step for the fresh session>")
+            if candidates:
+                lines.append(f"- Optional follow-ups: {'; '.join(candidates)}")
 
-        first_action = args.next_steps[0] if args.next_steps else to_phase
-        opener = f"Please read {out_path} first and continue the next phase based on its locked decisions: {first_action}"
+            first_action = next_steps[0] if next_steps else to_phase
+            opener = f"Please read {out_path} first and continue the next phase based on the session notes and locked decisions: {first_action}"
 
     lines.append("")
     out_path.write_text("\n".join(lines), encoding="utf-8")
@@ -327,9 +398,11 @@ def main() -> None:
         "ok": True,
         "action": action,
         "lang": "zh" if use_zh else "en",
+        "nextStatus": next_status,
         "handoffPath": str(out_path),
         "lines": len(lines),
         "archivedPrevious": archived_path,
+        "notesCount": len(notes),
         "decisionsCount": len(merged_decisions),
         "preservedDecisions": len(prior_decisions),
         "suggestedOpener": opener,

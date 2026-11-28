@@ -47,16 +47,18 @@ Configured in `plugin/hooks.json` following Antigravity's native plugin spec (ro
 * **Goal**: Prevents empty "start a fresh session" advice when `.handoff/CURRENT.md` was never written or updated in the current session.
 * **Mechanism & safety**:
   * Reads only the last `64 KB` of `transcript.jsonl` to inspect the latest final `PLANNER_RESPONSE` (<15ms, pure stdlib).
-  * Fires `{"decision": "continue", "reason": ...}` **only** when the final reply explicitly advises opening a fresh/new session AND no `.handoff/CURRENT.md` was created/updated since the session started.
+  * Strips fenced code blocks, inline code, blockquotes, and short quoted literals before matching so meta-discussions about the handoff mechanism never trigger false positives, and allows explicit pre-handoff next-step confirmation questions.
+  * Fires `{"decision": "continue", "reason": ...}` **only** when the actionable reply advises opening a fresh/new session AND no `.handoff/CURRENT.md` was created/updated since the session started.
   * Checks `continuationActive` so it can never loop; fails open (`{}`) on any non-normal stop or parse error.
 
 ---
 
 ## 3. Handoff Document Lifecycle (`.handoff/CURRENT.md`)
 
-1. **Single canonical file**: Every workspace maintains one `.handoff/CURRENT.md` so fresh sessions never guess which dated file is authoritative.
-2. **One-shot write**: `handoff-init` accepts `--goal`, `--decision`, `--key-file`, `--verified`, `--risk`, `--next` (and auto-detects English vs. Chinese, or accepts `--lang en|zh`) to write a complete ~20–35 line handoff in one tool call.
-3. **Incremental updates & automatic archiving**: When `.handoff/CURRENT.md` already exists, `handoff-init`:
+1. **Interactive next-step confirmation**: When the next phase is not yet stated by the user, `phase-handoff` calls `ask_question` first (2–3 concrete recommendations, a "Not decided yet" checkpoint option, plus the UI's built-in `Other` custom input) within the same turn—skipping the prompt if the user already specified the next step.
+2. **Single canonical file**: Every workspace maintains one `.handoff/CURRENT.md` so fresh sessions never guess which dated file is authoritative.
+3. **One-shot write with thorough session notes & tailored next-phase framing**: `handoff-init` accepts `--goal`, `--note`, `--decision`, `--key-file`, `--verified`, `--risk`, `--next`, plus `--tbd` / `--candidate` (auto-detecting English vs. Chinese, or accepting `--lang en|zh`). Both confirmed and TBD modes preserve equally detailed session notes, while `--tbd` writes candidate directions and a restore-context-only `suggestedOpener` so the fresh session waits before editing code.
+4. **Incremental updates & automatic archiving**: When `.handoff/CURRENT.md` already exists, `handoff-init`:
    * Archives the prior version verbatim to `.handoff/archive/YYYYMMDD-HHMMSS-<old-topic>.md`.
-   * Extracts and deduplicates prior `## 2.` locked decisions automatically (pass `--replace-decisions` to start fresh).
+   * Extracts and deduplicates prior locked decisions automatically across both v1 (`## 2.`) and v2 (`## 3.`) templates (pass `--replace-decisions` to start fresh).
    * Returns a ready-to-paste `suggestedOpener` for the new conversation.

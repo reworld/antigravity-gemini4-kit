@@ -134,14 +134,15 @@ def evaluate(payload: dict) -> dict:
             msg = (
                 f"[Context Watch] Transcript reached ~{size_bytes // 1024} KB (~{est_k_tokens}k est. tokens). "
                 f"Keep hot cache while finishing the current step; once this milestone closes cleanly, "
-                f"evaluate handing off to a fresh session. Rule: if you recommend a fresh session, you MUST run "
-                f"`handoff-init` first to write `.handoff/CURRENT.md` and include its `suggestedOpener`.{hint}"
+                f"evaluate handing off to a fresh session. Rule: if the next direction is unspecified, ask via "
+                f"`ask_question` (recommendations + TBD option) first, then run `handoff-init` to write "
+                f"`.handoff/CURRENT.md` and include its `suggestedOpener`.{hint}"
             )
         else:
             msg = (
                 f"[Context Watch] Transcript is heavy (~{size_bytes // 1024} KB, ~{est_k_tokens}k est. tokens, near 500k ceiling). "
-                f"Avoid mid-task compaction; as soon as the current atomic step is verified, run `handoff-init` "
-                f"to write `.handoff/CURRENT.md` and end with its `suggestedOpener` for a fresh session.{hint}"
+                f"Avoid mid-task compaction; as soon as the current atomic step is verified, confirm the next direction "
+                f"via `ask_question` if unspecified, then run `handoff-init` to write `.handoff/CURRENT.md` and end with its `suggestedOpener`.{hint}"
             )
         return {"injectSteps": [{"systemMessage": {"systemMessage": msg}}]}
 
@@ -157,7 +158,8 @@ def evaluate(payload: dict) -> dict:
         save_state(st_path, state)
         msg = (
             f"[Context Watch] Context grew to ~{size_bytes // 1024} KB (~{est_k_tokens}k est. tokens) with no "
-            f"`.handoff/CURRENT.md` update yet. When closing this milestone, run `handoff-init` before suggesting a fresh session."
+            f"`.handoff/CURRENT.md` update yet. When closing this milestone, confirm the next step via `ask_question` "
+            f"if unspecified and run `handoff-init` before suggesting a fresh session."
         )
         return {"injectSteps": [{"systemMessage": {"systemMessage": msg}}]}
 
@@ -173,8 +175,8 @@ def evaluate(payload: dict) -> dict:
         save_state(st_path, state)
         msg = (
             f"[Context Watch] Detected a likely phase shift after {user_turns} turns (~{size_bytes // 1024} KB, ~{est_k_tokens}k est. tokens). "
-            f"If the previous phase's raw exploration is no longer needed, run `handoff-init` to record locked decisions "
-            f"in `.handoff/CURRENT.md` before offering a fresh session for the new phase.{hint}"
+            f"If the previous phase's raw exploration is no longer needed, confirm the next direction via `ask_question` if unspecified, "
+            f"then run `handoff-init` to write `.handoff/CURRENT.md` before offering a fresh session.{hint}"
         )
         return {"injectSteps": [{"systemMessage": {"systemMessage": msg}}]}
 

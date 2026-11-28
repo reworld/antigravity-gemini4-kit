@@ -19,8 +19,8 @@
 | 层级 | 组件 | 路径 | 作用 |
 | :--- | :--- | :--- | :--- |
 | **全局规则** | `AGENTS.md` | `plugin/rules/AGENTS.md` | 一屏以内的 7 条跨会话核心原则（确认边界、长任务监控、一手核验、遵循局部风格、视觉自检、主动交接、简洁结论） |
-| **生命周期 Hooks** | `safety_guard.py`<br>`context_watch.py` | `plugin/hooks.json`<br>`plugin/scripts/` | `PreToolUse`：硬拦截删根/删家目录（含 Windows PowerShell `Remove-Item -Recurse -Force` / `format`），对 `git push --force`、`git reset --hard`、`curl \| bash`、`irm \| iex` 等强制弹窗确认<br>`PreInvocation`：零噪音监测会话体积与切阶段信号（450 KB 切阶段感知 / 900 KB 温和提醒 / 1.6 MB 强提醒） |
-| **按需核心 Skills** | `phase-handoff`<br>`render-preview` | `plugin/skills/`<br>`locales/zh-CN/plugin/skills/` | 阶段交接自判与一轮直出、统一视觉渲染验收（默认英文，传 `--lang zh` / `-Lang zh` 安装中文版） |
+| **生命周期 Hooks** | `safety_guard.py`<br>`context_watch.py`<br>`handoff_guard.py` | `plugin/hooks.json`<br>`plugin/scripts/` | `PreToolUse`：硬拦截删根/删家目录（含 Windows PowerShell `Remove-Item -Recurse -Force` / `format`），对 `git push --force`、`git reset --hard`、`curl \| bash`、`irm \| iex` 等强制弹窗确认<br>`PreInvocation`：零噪音监测会话体积与切阶段信号（450 KB 切阶段感知 / 900 KB 温和提醒 / 1.6 MB 强提醒）<br>`Stop`：兜底拦截“未写 `.handoff/CURRENT.md` 却空口建议新开会话”（自动忽略代码块/引号引用，避免元讨论误伤） |
+| **按需核心 Skills** | `phase-handoff`<br>`render-preview` | `plugin/skills/`<br>`locales/zh-CN/plugin/skills/` | 交互式确认下一步方向（`ask_question` 提供推荐、自定义输入与“暂时没想好”沉淀模式）+ 一轮直出 `.handoff/CURRENT.md`、统一视觉渲染验收（默认英文，传 `--lang zh` / `-Lang zh` 安装中文版） |
 | **全局 CLI 工具** | `render-preview`<br>`agy-doctor`<br>`handoff-init` | macOS/Linux 软链至 `~/.local/bin/`<br>Windows 生成 `%USERPROFILE%\.local\bin\*.cmd` | 3 个 Python 3 标准库零依赖脚本，直接支持命令行调用与 Agent 工具调用 |
 | **可选通用 Skills** | `grill-me`<br>`research` | `skills-optional/`<br>`locales/zh-CN/skills-optional/` | 参考 `mattpocock/skills`（MIT）优化的决策树前沿质询与一手信源调研技能，已适配 Antigravity 并提供中英文双语版本 |
 
@@ -104,17 +104,33 @@ render-preview doc ./report.docx --pages 1-5
 
 ### 3. 一轮直出阶段交接文档
 ```bash
+# 已确认下一步方向（方向未明确时，Skill 会先通过 ask_question 询问）
 handoff-init \
   --topic "认证模块重构" \
   --from-phase "方案设计" \
   --to-phase "核心实现" \
   --goal "完成 JWT 刷新链路重构并保持现有接口向后兼容" \
+  --note "已梳理现有令牌生命周期并在 docs/auth-spec.md 定稿轮换表结构" \
   --decision "Refresh Token 改为单次轮换并写入独立黑名单表" \
   --key-file "src/auth/token.ts（当前签发与校验入口）" \
   --verified "既有登录集成测试 24/24 通过" \
   --next "实现轮换逻辑并补充过期并发单测"
+
+# 用户选“暂时没想好”时的阶段沉淀模式（--tbd + --candidate）
+handoff-init \
+  --topic "认证模块重构" \
+  --from-phase "方案设计" \
+  --goal "完成 JWT 刷新链路重构并保持现有接口向后兼容" \
+  --note "已梳理现有令牌生命周期并在 docs/auth-spec.md 定稿轮换表结构" \
+  --decision "Refresh Token 改为单次轮换并写入独立黑名单表" \
+  --key-file "src/auth/token.ts（当前签发与校验入口）" \
+  --verified "既有登录集成测试 24/24 通过" \
+  --tbd \
+  --candidate "开始实现 Refresh Token 轮换逻辑与单测" \
+  --candidate "先补齐数据库迁移脚本与灰度开关"
 ```
 * 固定维护工作区唯一的 `.handoff/CURRENT.md`；更新时自动归档旧版到 `.handoff/archive/` 并保留历史已锁定决策。
+* 无论下一步是否已定，都通过 `--note` 完整沉淀本期任务笔记；`--tbd` 模式下会自动输出“先恢复上下文、暂不动代码”的安全开场白 `suggestedOpener`。
 * 模板语言自动根据输入中英文自适应，也可显式传 `--lang zh` / `--lang en`。
 
 ---

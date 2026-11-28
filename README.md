@@ -19,8 +19,8 @@ Inspired by Philipp Schmid's (`@_philschmid`, Google DeepMind Staff Engineer) *"
 | Layer | Components | Path | Purpose |
 | :--- | :--- | :--- | :--- |
 | **Global Rules** | `AGENTS.md` | `plugin/rules/AGENTS.md` | 7 concise cross-session principles under one screen (confirm external/destructive writes, monitor long jobs, verify primary sources, match local style, visually inspect deliverables, proactive handoff, concise replies) |
-| **Lifecycle Hooks** | `safety_guard.py`<br>`context_watch.py` | `plugin/hooks.json`<br>`plugin/scripts/` | `PreToolUse`: hard-blocks root/home/disk wipes (POSIX + Windows PowerShell/CMD) and forces confirmation on `git push --force`, `git reset --hard`, `curl \| bash`, `irm \| iex`, etc.<br>`PreInvocation`: silent context-size & phase-shift watcher (450 KB phase check / 900 KB gentle nudge / 1.6 MB strong nudge) |
-| **Core Skills** | `phase-handoff`<br>`render-preview` | `plugin/skills/`<br>`locales/zh-CN/plugin/skills/` | Proactive phase handoff & one-shot `.handoff/CURRENT.md`, plus unified visual preview verification (English default; `--lang zh` / `-Lang zh` for Chinese) |
+| **Lifecycle Hooks** | `safety_guard.py`<br>`context_watch.py`<br>`handoff_guard.py` | `plugin/hooks.json`<br>`plugin/scripts/` | `PreToolUse`: hard-blocks root/home/disk wipes (POSIX + Windows PowerShell/CMD) and forces confirmation on `git push --force`, `git reset --hard`, `curl \| bash`, `irm \| iex`, etc.<br>`PreInvocation`: silent context-size & phase-shift watcher (450 KB phase check / 900 KB gentle nudge / 1.6 MB strong nudge)<br>`Stop`: prevents empty "start a fresh session" advice when `.handoff/CURRENT.md` wasn't written (ignores quoted examples/code blocks) |
+| **Core Skills** | `phase-handoff`<br>`render-preview` | `plugin/skills/`<br>`locales/zh-CN/plugin/skills/` | Interactive next-step confirmation (`ask_question` with recommendations, custom input, or TBD checkpoint) + one-shot `.handoff/CURRENT.md`, plus unified visual preview verification (English default; `--lang zh` / `-Lang zh` for Chinese) |
 | **Global CLIs** | `render-preview`<br>`agy-doctor`<br>`handoff-init` | `~/.local/bin/` (symlinks on macOS/Linux; `.cmd` wrappers on Windows) | 3 zero-dependency Python 3 stdlib CLIs usable directly from terminal or agent tool calls |
 | **Optional Skills** | `grill-me`<br>`research` | `skills-optional/`<br>`locales/zh-CN/skills-optional/` | Decision-tree frontier grilling and primary-source research skills adapted from `mattpocock/skills` (MIT) for Antigravity |
 
@@ -106,17 +106,33 @@ render-preview doc ./report.docx --pages 1-5
 
 ### 3. One-Shot Phase Handoff
 ```bash
+# Confirmed next step (after confirming direction via ask_question when unspecified)
 handoff-init \
   --topic "Auth token refactor" \
   --from-phase "Design" \
   --to-phase "Implementation" \
   --goal "Refactor JWT refresh flow while preserving backwards compatibility" \
+  --note "Audited token lifecycle and finalized rotation schema in docs/auth-spec.md" \
   --decision "Rotate refresh tokens on every use with a dedicated revocation table" \
   --key-file "src/auth/token.ts (token issuer and verifier)" \
   --verified "Existing auth integration suite 24/24 passing" \
   --next "Implement token rotation and add concurrent refresh unit tests"
+
+# Checkpoint mode when the user has not decided the next step yet (--tbd)
+handoff-init \
+  --topic "Auth token refactor" \
+  --from-phase "Design" \
+  --goal "Refactor JWT refresh flow while preserving backwards compatibility" \
+  --note "Audited token lifecycle and finalized rotation schema in docs/auth-spec.md" \
+  --decision "Rotate refresh tokens on every use with a dedicated revocation table" \
+  --key-file "src/auth/token.ts (token issuer and verifier)" \
+  --verified "Existing auth integration suite 24/24 passing" \
+  --tbd \
+  --candidate "Implement refresh token rotation and unit tests" \
+  --candidate "Add migration script and rollout feature flag first"
 ```
 * Maintains a single canonical `.handoff/CURRENT.md` per workspace, auto-archiving prior versions to `.handoff/archive/` while merging prior locked decisions.
+* Keeps session notes (`--note`) equally thorough in both modes, while adapting next-phase actions and `suggestedOpener` (`--tbd` emits a safe restore-context-only opener so the fresh session waits before editing code).
 * Automatically matches English or Chinese output based on your input (or pass `--lang en` / `--lang zh`).
 
 ---

@@ -44,6 +44,31 @@ ALREADY_HANDED_OFF_PATTERN = re.compile(
     re.I | re.S,
 )
 
+# Allow explicit pre-handoff confirmation questions (fallback when ask_question is unavailable).
+PRE_HANDOFF_CONFIRM_PATTERN = re.compile(
+    r"("
+    r"((生成|写入|创建|更新).{0,8}交接(文档|文件)|交接).{0,16}(前|之前).{0,24}(确认|告诉我|打算|下一步)"
+    r"|before\s+(writing|creating|generating|updating)\s+(the\s+)?handoff.{0,40}(confirm|next\s+step|direction)"
+    r")",
+    re.I | re.S,
+)
+
+
+def strip_non_actionable_text(text: str) -> str:
+    """Remove code blocks, inline code, blockquotes, and short quoted literals to avoid meta-discussion false positives."""
+    cleaned = re.sub(r"```[\s\S]*?```", " ", text)
+    cleaned = re.sub(r"`[^`\n]+`", " ", cleaned)
+    cleaned = "\n".join(line for line in cleaned.splitlines() if not line.lstrip().startswith(">"))
+    # Strip single-line quoted phrases (CJK and ASCII quotes)
+    for quote_pat in (
+        r"“[^”\n]{1,120}”",
+        r"「[^」\n]{1,120}」",
+        r"『[^』\n]{1,120}』",
+        r'"[^"\n]{1,120}"',
+    ):
+        cleaned = re.sub(quote_pat, " ", cleaned)
+    return cleaned
+
 
 def parse_iso_timestamp(value: str) -> Optional[float]:
     if not value:
@@ -167,8 +192,14 @@ def evaluate(payload: dict) -> dict:
     if not last_reply:
         return {}
 
-    # 2. Only trigger when the reply explicitly recommends starting/moving to a fresh session.
-    if not NEW_SESSION_ADVICE_PATTERN.search(last_reply):
+    # 2. Only trigger when the reply explicitly recommends starting/moving to a fresh session
+    # outside of quoted examples, code blocks, or blockquotes.
+    inspectable = strip_non_actionable_text(last_reply)
+    if not NEW_SESSION_ADVICE_PATTERN.search(inspectable):
+        return {}
+
+    # Allow genuine pre-handoff next-direction confirmation questions when ask_question wasn't used.
+    if ("？" in inspectable or "?" in inspectable) and PRE_HANDOFF_CONFIRM_PATTERN.search(inspectable):
         return {}
 
     # 3. Check whether `.handoff/CURRENT.md` was actually written/updated in this session.
@@ -197,8 +228,10 @@ def evaluate(payload: dict) -> dict:
         "reason": (
             "[Handoff Guard] Your reply recommended starting a fresh session, but `.handoff/CURRENT.md` "
             "has not been created or updated in this session. Never recommend a new session without writing "
-            "the handoff first: run `handoff-init` now to persist locked decisions, key files, verification "
-            "results, and next steps, then conclude with its `suggestedOpener` one-liner."
+            "the handoff first: if the next direction is unspecified, ask the user via `ask_question` "
+            "(2-3 recommended options + a TBD checkpoint option + built-in Other), then run `handoff-init` "
+            "with thorough session notes (`--note`) and tailored next-phase guidance (`--next` or `--tbd --candidate`) "
+            "and conclude with its `suggestedOpener` one-liner."
         ),
     }
 
