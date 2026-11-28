@@ -13,12 +13,15 @@ Windows-native installer for antigravity-gemini4-kit:
 
 .EXAMPLE
 .\install.ps1
+.\install.ps1 -Lang zh
 .\install.ps1 -DryRun
 .\install.ps1 -PluginOnly
 .\install.ps1 -Force
 #>
 [CmdletBinding()]
 param(
+    [ValidateSet("en", "zh", "zh-CN")]
+    [string]$Lang = "en",
     [switch]$PluginOnly,
     [switch]$Force,
     [switch]$DryRun,
@@ -32,6 +35,9 @@ if ($Help) {
     Get-Help $MyInvocation.MyCommand.Path -Detailed
     exit 0
 }
+
+$UseZh = ($Lang -in @("zh", "zh-CN"))
+$LangLabel = if ($UseZh) { "zh" } else { "en" }
 
 function Resolve-RealPython {
     $candidates = New-Object System.Collections.Generic.List[string]
@@ -101,9 +107,12 @@ $PythonInfo = Resolve-RealPython
 $PythonExe = $PythonInfo.Path
 Write-Host "==> Detected Python $($PythonInfo.Version): $PythonExe"
 
-Write-Host "==> Installing $PluginName into $PluginDest"
+Write-Host "==> Installing $PluginName ($LangLabel) into $PluginDest"
 if ($DryRun) {
     Write-Host "[dry-run] sync $RepoDir\plugin\ -> $PluginDest\"
+    if ($UseZh) {
+        Write-Host "[dry-run] overlay $RepoDir\locales\zh-CN\plugin\ -> $PluginDest\"
+    }
     Write-Host "[dry-run] patch $PluginDest\hooks.json to use $PythonExe"
 } else {
     New-Item -ItemType Directory -Force -Path $BinDest, $ConfigDir | Out-Null
@@ -112,6 +121,12 @@ if ($DryRun) {
     }
     New-Item -ItemType Directory -Force -Path $PluginDest | Out-Null
     Copy-Item -Recurse -Force (Join-Path $RepoDir "plugin\*") $PluginDest
+    if ($UseZh) {
+        $zhPlugin = Join-Path $RepoDir "locales\zh-CN\plugin"
+        if (Test-Path $zhPlugin) {
+            Copy-Item -Recurse -Force (Join-Path $zhPlugin "*") $PluginDest
+        }
+    }
 
     Get-ChildItem -Path $PluginDest -Recurse -Directory -Filter "__pycache__" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
     Get-ChildItem -Path $PluginDest -Recurse -File -Filter ".DS_Store" -ErrorAction SilentlyContinue | Remove-Item -Force
@@ -206,13 +221,19 @@ if (-not $PluginOnly) {
         if ((Test-Path $destSkill) -and (-not $Force)) {
             Write-Host "    Skipped $skill (already exists; pass -Force to overwrite)"
         } elseif ($DryRun) {
-            Write-Host "[dry-run] install $skill -> $destSkill"
+            Write-Host "[dry-run] install $skill ($LangLabel) -> $destSkill"
         } else {
             if (Test-Path $destSkill) {
                 Remove-Item -Recurse -Force $destSkill
             }
             Copy-Item -Recurse -Force $srcSkill $destSkill
-            Write-Host "    Installed $skill"
+            if ($UseZh) {
+                $zhSkill = Join-Path $RepoDir "locales\zh-CN\skills-optional\$skill"
+                if (Test-Path $zhSkill) {
+                    Copy-Item -Recurse -Force (Join-Path $zhSkill "*") $destSkill
+                }
+            }
+            Write-Host "    Installed $skill ($LangLabel)"
         }
     }
 }

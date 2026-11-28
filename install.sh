@@ -11,6 +11,7 @@ BIN_DEST="${HOME}/.local/bin"
 INSTALL_OPTIONAL=1
 FORCE_SKILLS=0
 DRY_RUN=0
+SKILL_LANG="en"
 
 usage() {
   cat <<'EOF'
@@ -19,6 +20,7 @@ Usage: ./install.sh [options]
 Install the Antigravity + Gemini 4 workflow plugin, CLI tools, hooks, and optional skills.
 
 Options:
+  --lang <en|zh>  Language for installed SKILL.md files (default: en; also accepts zh-CN).
   --plugin-only   Install only the gemini4-workflow plugin and CLIs (skip grill-me & research).
   --force         Overwrite existing optional skills in ~/.agents/skills if present.
   --dry-run       Show planned actions without modifying any files.
@@ -28,6 +30,15 @@ EOF
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --lang)
+      [[ $# -ge 2 ]] || { echo "Missing value for --lang (expected en or zh)" >&2; exit 1; }
+      case "$2" in
+        en|EN) SKILL_LANG="en" ;;
+        zh|ZH|zh-CN|zh_CN) SKILL_LANG="zh" ;;
+        *) echo "Unsupported --lang value: $2 (use en or zh)" >&2; exit 1 ;;
+      esac
+      shift 2
+      ;;
     --plugin-only) INSTALL_OPTIONAL=0; shift ;;
     --force) FORCE_SKILLS=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
@@ -73,15 +84,21 @@ PYTHON_CMD="$(find_python)"
 PYTHON_EXE="$(${PYTHON_CMD} -c 'import sys; print(sys.executable)')"
 echo "==> Using Python: ${PYTHON_EXE}"
 
-echo "==> Installing ${PLUGIN_NAME} into ${PLUGIN_DEST}"
+echo "==> Installing ${PLUGIN_NAME} (${SKILL_LANG}) into ${PLUGIN_DEST}"
 run mkdir -p "${PLUGIN_DEST}" "${BIN_DEST}" "$(dirname "${CONFIG_JSON}")"
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
   echo "[dry-run] sync ${REPO_DIR}/plugin/ -> ${PLUGIN_DEST}/"
+  if [[ "$SKILL_LANG" == "zh" ]]; then
+    echo "[dry-run] overlay ${REPO_DIR}/locales/zh-CN/plugin/ -> ${PLUGIN_DEST}/"
+  fi
 else
   rm -rf "${PLUGIN_DEST}"
   mkdir -p "${PLUGIN_DEST}"
   cp -R "${REPO_DIR}/plugin/." "${PLUGIN_DEST}/"
+  if [[ "$SKILL_LANG" == "zh" && -d "${REPO_DIR}/locales/zh-CN/plugin" ]]; then
+    cp -R "${REPO_DIR}/locales/zh-CN/plugin/." "${PLUGIN_DEST}/"
+  fi
   find "${PLUGIN_DEST}" -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true
   find "${PLUGIN_DEST}" -name ".DS_Store" -delete 2>/dev/null || true
   chmod +x "${PLUGIN_DEST}/scripts/"*.py
@@ -171,11 +188,14 @@ if [[ "$INSTALL_OPTIONAL" -eq 1 ]]; then
       echo "    Skipped ${skill} (already exists; pass --force to overwrite)"
     else
       if [[ "$DRY_RUN" -eq 1 ]]; then
-        echo "[dry-run] install ${skill} -> ${SKILLS_DEST}/${skill}"
+        echo "[dry-run] install ${skill} (${SKILL_LANG}) -> ${SKILLS_DEST}/${skill}"
       else
         rm -rf "${SKILLS_DEST}/${skill}"
         cp -R "${REPO_DIR}/skills-optional/${skill}" "${SKILLS_DEST}/${skill}"
-        echo "    Installed ${skill}"
+        if [[ "$SKILL_LANG" == "zh" && -d "${REPO_DIR}/locales/zh-CN/skills-optional/${skill}" ]]; then
+          cp -R "${REPO_DIR}/locales/zh-CN/skills-optional/${skill}/." "${SKILLS_DEST}/${skill}/"
+        fi
+        echo "    Installed ${skill} (${SKILL_LANG})"
       fi
     fi
   done

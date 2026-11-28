@@ -149,6 +149,10 @@ def spawn_antigravity_session(title: str, prompt_text: str, model: Optional[str]
         return {"ok": False, "error": str(exc)}
 
 
+def has_cjk(text: str) -> bool:
+    return bool(re.search(r"[\u4e00-\u9fff]", text or ""))
+
+
 def main() -> None:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -157,8 +161,9 @@ def main() -> None:
         description="Create or update .handoff/CURRENT.md in one call with verified paths and optional session spawn.",
     )
     parser.add_argument("--topic", required=True, help="Short task or phase topic.")
-    parser.add_argument("--from-phase", default="当前阶段", help="Completed phase name.")
-    parser.add_argument("--to-phase", default="下一阶段", help="Upcoming phase name.")
+    parser.add_argument("--from-phase", default="", help="Completed phase name.")
+    parser.add_argument("--to-phase", default="", help="Upcoming phase name.")
+    parser.add_argument("--lang", choices=["auto", "en", "zh"], default="auto", help="Output template language (default: auto).")
     parser.add_argument("--workspace", default=".", help="Workspace directory (default: current directory).")
     parser.add_argument("--goal", help="1-2 sentence goal and current scope boundary.")
     parser.add_argument("--decision", action="append", default=[], help="Locked decision (repeatable).")
@@ -173,6 +178,11 @@ def main() -> None:
     parser.add_argument("--spawn-session", action="store_true", help="Also create a fresh Antigravity conversation.")
     parser.add_argument("--spawn-model", help="Optional model alias/ID for --spawn-session.")
     args = parser.parse_args()
+
+    probe_text = " ".join([args.topic, args.from_phase, args.to_phase, args.goal or "", *args.decision, *args.next_steps])
+    use_zh = (args.lang == "zh") or (args.lang == "auto" and has_cjk(probe_text))
+    from_phase = args.from_phase or ("当前阶段" if use_zh else "Current Phase")
+    to_phase = args.to_phase or ("下一阶段" if use_zh else "Next Phase")
 
     ws = Path(args.workspace).expanduser().resolve()
     if not ws.exists():
@@ -205,7 +215,7 @@ def main() -> None:
     merged_decisions = dedupe_keep_order(prior_decisions + args.decision)
 
     lines = [
-        f"# Handoff: {args.topic} ({args.from_phase} -> {args.to_phase})",
+        f"# Handoff: {args.topic} ({from_phase} -> {to_phase})",
         "",
         f"- **Workspace**: `{ws}`",
         f"- **Updated**: {time.strftime('%Y-%m-%d %H:%M')}",
@@ -213,60 +223,110 @@ def main() -> None:
     if branch:
         lines.append(f"- **Git Branch**: `{branch}`")
 
-    lines.extend(["", "## 1. 当前目标"])
-    lines.append(f"- {args.goal.strip()}" if args.goal else "- <1-2 句说明最终要达成的目标与当前边界>")
+    if use_zh:
+        lines.extend(["", "## 1. 当前目标"])
+        lines.append(f"- {args.goal.strip()}" if args.goal else "- <1-2 句说明最终要达成的目标与当前边界>")
 
-    lines.extend(["", "## 2. 已锁定决策"])
-    if merged_decisions:
-        for d in merged_decisions:
-            lines.append(f"- {d}")
-    else:
-        lines.append("- <已确认的方案/口径/取舍，附一句依据>")
-
-    lines.extend(["", "## 3. 关键文件与锚点"])
-    if args.key_file:
-        for kf in dedupe_keep_order(args.key_file):
-            lines.append(f"- {kf}")
-    elif git_changes:
-        for ch in git_changes[:10]:
-            lines.append(f"- `{ch}`（Git 变更）")
-    else:
-        recent = scan_recent_files(ws, max(1, min(args.recent, 20)))
-        if recent:
-            for mtime, rel in recent:
-                ts = time.strftime("%Y-%m-%d %H:%M", time.localtime(mtime))
-                lines.append(f"- `{rel}`（最近修改：{ts}）")
+        lines.extend(["", "## 2. 已锁定决策"])
+        if merged_decisions:
+            for d in merged_decisions:
+                lines.append(f"- {d}")
         else:
-            lines.append("- <补充关键文件路径与行号>")
+            lines.append("- <已确认的方案/口径/取舍，附一句依据>")
 
-    lines.extend(["", "## 4. 已完成验证与未决项"])
-    if args.verified:
-        for v in args.verified:
-            lines.append(f"- 已验证：{v}")
-    else:
-        lines.append("- 已验证：<运行过的命令/检查及真实结果>")
-    if args.risk:
-        for r in args.risk:
-            lines.append(f"- 待解决 / 风险：{r}")
-    else:
-        lines.append("- 待解决 / 风险：无")
+        lines.extend(["", "## 3. 关键文件与锚点"])
+        if args.key_file:
+            for kf in dedupe_keep_order(args.key_file):
+                lines.append(f"- {kf}")
+        elif git_changes:
+            for ch in git_changes[:10]:
+                lines.append(f"- `{ch}`（Git 变更）")
+        else:
+            recent = scan_recent_files(ws, max(1, min(args.recent, 20)))
+            if recent:
+                for mtime, rel in recent:
+                    ts = time.strftime("%Y-%m-%d %H:%M", time.localtime(mtime))
+                    lines.append(f"- `{rel}`（最近修改：{ts}）")
+            else:
+                lines.append("- <补充关键文件路径与行号>")
 
-    lines.extend(["", "## 5. 下一阶段首要动作"])
-    if args.next_steps:
-        for idx, step in enumerate(args.next_steps, 1):
-            lines.append(f"{idx}. {step}")
+        lines.extend(["", "## 4. 已完成验证与未决项"])
+        if args.verified:
+            for v in args.verified:
+                lines.append(f"- 已验证：{v}")
+        else:
+            lines.append("- 已验证：<运行过的命令/检查及真实结果>")
+        if args.risk:
+            for r in args.risk:
+                lines.append(f"- 待解决 / 风险：{r}")
+        else:
+            lines.append("- 待解决 / 风险：无")
+
+        lines.extend(["", "## 5. 下一阶段首要动作"])
+        if args.next_steps:
+            for idx, step in enumerate(args.next_steps, 1):
+                lines.append(f"{idx}. {step}")
+        else:
+            lines.append("1. <新会话第一步具体要做什么>")
+
+        first_action = args.next_steps[0] if args.next_steps else to_phase
+        opener = f"请先阅读 {out_path}，基于其中已锁定的决策继续下一阶段：{first_action}"
     else:
-        lines.append("1. <新会话第一步具体要做什么>")
+        lines.extend(["", "## 1. Current Goal"])
+        lines.append(f"- {args.goal.strip()}" if args.goal else "- <1-2 sentences describing the target outcome and scope boundary>")
+
+        lines.extend(["", "## 2. Locked Decisions"])
+        if merged_decisions:
+            for d in merged_decisions:
+                lines.append(f"- {d}")
+        else:
+            lines.append("- <Confirmed architecture/approach/trade-off with brief rationale>")
+
+        lines.extend(["", "## 3. Key Files & Anchors"])
+        if args.key_file:
+            for kf in dedupe_keep_order(args.key_file):
+                lines.append(f"- {kf}")
+        elif git_changes:
+            for ch in git_changes[:10]:
+                lines.append(f"- `{ch}` (Git change)")
+        else:
+            recent = scan_recent_files(ws, max(1, min(args.recent, 20)))
+            if recent:
+                for mtime, rel in recent:
+                    ts = time.strftime("%Y-%m-%d %H:%M", time.localtime(mtime))
+                    lines.append(f"- `{rel}` (modified: {ts})")
+            else:
+                lines.append("- <Add key file paths and line ranges>")
+
+        lines.extend(["", "## 4. Verification & Open Risks"])
+        if args.verified:
+            for v in args.verified:
+                lines.append(f"- Verified: {v}")
+        else:
+            lines.append("- Verified: <Commands/checks run and observed results>")
+        if args.risk:
+            for r in args.risk:
+                lines.append(f"- Open / Risk: {r}")
+        else:
+            lines.append("- Open / Risk: None")
+
+        lines.extend(["", "## 5. First Actions for Next Phase"])
+        if args.next_steps:
+            for idx, step in enumerate(args.next_steps, 1):
+                lines.append(f"{idx}. {step}")
+        else:
+            lines.append("1. <Concrete first step for the fresh session>")
+
+        first_action = args.next_steps[0] if args.next_steps else to_phase
+        opener = f"Please read {out_path} first and continue the next phase based on its locked decisions: {first_action}"
 
     lines.append("")
     out_path.write_text("\n".join(lines), encoding="utf-8")
 
-    first_action = args.next_steps[0] if args.next_steps else args.to_phase
-    opener = f"请先阅读 {out_path}，基于其中已锁定的决策继续下一阶段：{first_action}"
-
     result = {
         "ok": True,
         "action": action,
+        "lang": "zh" if use_zh else "en",
         "handoffPath": str(out_path),
         "lines": len(lines),
         "archivedPrevious": archived_path,
@@ -277,7 +337,7 @@ def main() -> None:
 
     if args.spawn_session:
         result["spawnedSession"] = spawn_antigravity_session(
-            title=f"{args.topic}: {args.to_phase}",
+            title=f"{args.topic}: {to_phase}",
             prompt_text="",
             model=args.spawn_model,
         )

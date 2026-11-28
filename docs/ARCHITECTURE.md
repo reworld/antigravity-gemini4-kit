@@ -1,51 +1,53 @@
-# 架构与调优说明（Architecture）
+# Architecture & Tuning Guide
 
-## 1. 与《5 Habits I changed when working with Gemini 4 Neon》的映射关系
+**English** | [简体中文](ARCHITECTURE.zh-CN.md)
 
-| 原文习惯 | 核心痛点 | 本套件对应实现 |
+## 1. Mapping to *"5 Habits I changed when working with Gemini 4 Neon"*
+
+| Habit | Pain Point | Implementation in This Kit |
 | :--- | :--- | :--- |
-| **1. 删除死板规则** | 历史禁令与当前请求冲突，白耗思考 token | [AGENTS.md](../plugin/rules/AGENTS.md) 仅 7 条通用准则（<300 tokens），用“匹配周边风格”替代硬性禁令 |
-| **2. 工具规则只写一次 + 输出受控** | 提示词与工具描述重复，大段 stdout 污染上下文 | 3 个 CLI 均自带强类型 `argparse` 接口、明确报错与精简 JSON 输出；`PreToolUse` 安全守卫用确定性脚本替代口头反复叮嘱 |
-| **3. 按需加载轻量 Skill** | 臃肿的项目文档和首轮全量 Skill 挤压有效上下文 | 全部技能采用“一句话触发边界 + 按需读取”；配 `agy-doctor` 持续监控超长 `SKILL.md` 与重复项 |
-| **4. 视觉参考与验收闭环** | 文字描述 UI/排版误差大，交付前缺乏看图检查 | `render-preview` CLI + 轻量 `render-preview` Skill，一键产出 PNG 并强制 `read_file` 看图核验 |
-| **5. 阶段交接替代中途压缩** | 中途压缩破坏 Prompt Cache 且丢失行级细节 | `context_watch.py`（阶段 + 体量双感知）+ `handoff-init`（一轮直出 `.handoff/CURRENT.md` + 归档） |
+| **1. Delete rigid rules** | Legacy bans clash with current requests and waste reasoning tokens | [AGENTS.md](../plugin/rules/AGENTS.md) stays within 7 concise guidelines (<300 tokens), preferring local conventions over hard bans |
+| **2. Define tool rules once + control output** | Repeated tool instructions and huge stdout logs pollute context | All 3 CLIs provide typed `argparse` flags, clear errors, and compact JSON output; `PreToolUse` safety guard replaces repeated verbal warnings with deterministic checks |
+| **3. Load lightweight skills on demand** | Bloated project docs and verbose Turn-1 skills crowd working memory | Every skill uses one-sentence trigger boundaries and on-demand reading; `agy-doctor` continuously audits oversized `SKILL.md` files and duplicates |
+| **4. Visual references & self-inspection** | Text descriptions miss layout/alignment defects before delivery | `render-preview` CLI + lean `render-preview` skill renders deliverables to PNG for direct `read_file` verification |
+| **5. Phase handoff over mid-task compaction** | Mid-task compaction breaks prompt cache and drops line-level details | `context_watch.py` (phase + size watcher) + `handoff-init` (one-shot `.handoff/CURRENT.md` + archiving) |
 
 ---
 
-## 2. Hooks 生命周期设计
+## 2. Lifecycle Hooks Design
 
-配置文件位于 `plugin/hooks.json`，严格遵循 Antigravity 原生插件规范（置于插件根目录，运行目录为插件根）。
+Configured in `plugin/hooks.json` following Antigravity's native plugin spec (root of plugin directory; commands execute with plugin root as working directory).
 
-### 2.1 `PreToolUse` 安全守卫（`scripts/safety_guard.py`）
-* **匹配器**：`run_command`
-* **性能**：纯 Python 标准库，单次执行约 15–25ms。
-* **分级策略**：
-  * `deny`（硬拦截）：递归删除根目录 `/`、家目录 `~` / `$HOME` / `$env:USERPROFILE`、盘符根目录（如 `Remove-Item -Recurse -Force C:\`、`rd /s /q C:\`），以及 `mkfs.*`、`dd ... of=/dev/disk`、`format C:`。
-  * `force_ask`（强制弹窗，即使开启了 `EAGER` 自动执行也必须人工确认）：`git push --force/-f/--force-with-lease`、`git reset --hard`、`git clean -fd`、`curl/wget ... | sh/bash/zsh`、PowerShell `iwr/irm ... | iex/Invoke-Expression`、`chmod -R 777`、递归删除 `~/.gemini` 或 `~/.agents`（含 PowerShell `Remove-Item -Recurse`）。
-  * `allow`（放行）：其余全部正常命令，零额外打扰。
+### 2.1 `PreToolUse` Safety Guard (`scripts/safety_guard.py`)
+* **Matcher**: `run_command`
+* **Latency**: Pure Python stdlib (~15–25ms per call).
+* **Policy tiers**:
+  * `deny` (hard block): recursive deletion of `/`, `~` / `$HOME` / `$env:USERPROFILE`, or drive roots (`Remove-Item -Recurse -Force C:\`, `rd /s /q C:\`), plus `mkfs.*`, `dd ... of=/dev/disk`, `format C:`.
+  * `force_ask` (explicit confirmation even under `EAGER` auto-execution): `git push --force/-f/--force-with-lease`, `git reset --hard`, `git clean -fd`, `curl/wget ... | sh/bash/zsh`, PowerShell `iwr/irm ... | iex/Invoke-Expression`, `chmod -R 777`, and recursive deletion inside `~/.gemini` or `~/.agents` (POSIX and PowerShell).
+  * `allow`: all normal commands pass silently.
 
-### 2.2 `PreInvocation` 上下文体量与阶段感知（`scripts/context_watch.py`）
-* **读取信号**：本地直接统计 `transcript_full.jsonl`（回退 `transcript.jsonl`）字节数、用户对话轮数以及 `lastUserInput` 是否包含切阶段意图（如“方案已确认”、“设计已定稿”、“开始实现”、“进入下一阶段”、“写复盘”等）。
-* **静默与防刷屏机制**：
-  * 低于 `450 KB` 时直接返回 `{}`（零 token 注入、不触动 Prompt Cache）。
-  * 同一阶段内处于 `450 KB – 900 KB` 的常规细节迭代同样返回 `{}`，保护热缓存。
-  * 每个触发档位（切阶段提醒 / Level 1 / Level 2）通过 `<system-temp>/agy-ctx-watch-<conversationId>.json`（`tempfile.gettempdir()`）记录，**同一会话每档最多触发一次**，绝不反复刷屏。
-* **环境变量调优**（默认已针对 Gemini 4 Neon 1M 窗口与 ~500k 兜底经验校准）：
+### 2.2 `PreInvocation` Context & Phase Watcher (`scripts/context_watch.py`)
+* **Signals**: Locally measures `transcript_full.jsonl` (fallback `transcript.jsonl`) byte size, user turn count, and whether `lastUserInput` indicates a phase transition (e.g., "design approved", "spec finalized", "start implementing", "next phase", "move to testing", etc.).
+* **Silence & anti-spam guarantees**:
+  * Below `450 KB`: returns `{}` (zero tokens injected, warm prompt cache untouched).
+  * Within `450 KB – 900 KB` during same-phase edits: returns `{}` to preserve hot cache.
+  * Each trigger level (phase hint / Level 1 / Level 2) is tracked in `<system-temp>/agy-ctx-watch-<conversationId>.json` (`tempfile.gettempdir()`) and fires **at most once per conversation**.
+* **Environment tuning** (calibrated for Gemini 4 Neon's 1M context window and ~500k compaction threshold):
 
-| 环境变量 | 默认值 | 含义 |
+| Env Var | Default | Meaning |
 | :--- | :--- | :--- |
-| `AGY_CTX_PHASE_BYTES` | `450000`（~130k tokens） | 启用切阶段感知的最低会话体积 |
-| `AGY_CTX_PHASE_TURNS` | `6` | 启用切阶段感知的最低用户轮数 |
-| `AGY_CTX_MODERATE_BYTES` | `900000`（~260k tokens） | Level 1 温和提醒阈值（收尾当前里程碑后评估交接） |
-| `AGY_CTX_HEAVY_BYTES` | `1600000`（~450k tokens） | Level 2 强建议交接阈值（贴近 500k 线，避免中途压缩） |
+| `AGY_CTX_PHASE_BYTES` | `450000` (~130k tokens) | Minimum transcript size to enable phase-shift detection |
+| `AGY_CTX_PHASE_TURNS` | `6` | Minimum user turns to enable phase-shift detection |
+| `AGY_CTX_MODERATE_BYTES` | `900000` (~260k tokens) | Level 1 gentle reminder (evaluate handoff once current milestone closes) |
+| `AGY_CTX_HEAVY_BYTES` | `1600000` (~450k tokens) | Level 2 strong handoff recommendation (approaching 500k ceiling) |
 
 ---
 
-## 3. 阶段交接文件生命周期（`.handoff/CURRENT.md`）
+## 3. Handoff Document Lifecycle (`.handoff/CURRENT.md`)
 
-1. **单一活跃文件**：每个工作区始终维护唯一的 `.handoff/CURRENT.md`，避免多个带日期文件导致新会话不知该读哪一份。
-2. **一轮直出**：`handoff-init` 接受 `--goal`、`--decision`、`--key-file`、`--verified`、`--risk`、`--next`，模型单次工具调用即可落盘完整定稿（约 20–35 行），无需再二次编辑。
-3. **增量更新与自动归档**：当 `.handoff/CURRENT.md` 已存在时，再次调用 `handoff-init` 会：
-   * 先把上一版原样备份到 `.handoff/archive/YYYYMMDD-HHMMSS-<旧主题>.md`；
-   * 自动提取并合并去重上一版 `## 2. 已锁定决策` 中的条目（如需清空重来可传 `--replace-decisions`）；
-   * 自动输出新会话的一句话开场指令 `suggestedOpener`。
+1. **Single canonical file**: Every workspace maintains one `.handoff/CURRENT.md` so fresh sessions never guess which dated file is authoritative.
+2. **One-shot write**: `handoff-init` accepts `--goal`, `--decision`, `--key-file`, `--verified`, `--risk`, `--next` (and auto-detects English vs. Chinese, or accepts `--lang en|zh`) to write a complete ~20–35 line handoff in one tool call.
+3. **Incremental updates & automatic archiving**: When `.handoff/CURRENT.md` already exists, `handoff-init`:
+   * Archives the prior version verbatim to `.handoff/archive/YYYYMMDD-HHMMSS-<old-topic>.md`.
+   * Extracts and deduplicates prior `## 2.` locked decisions automatically (pass `--replace-decisions` to start fresh).
+   * Returns a ready-to-paste `suggestedOpener` for the new conversation.

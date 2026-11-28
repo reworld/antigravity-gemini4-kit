@@ -1,21 +1,21 @@
 ---
 name: grill-me
 description: >-
-  当用户要求 grill me、质询、压测某个想法/技术方案/计划时使用，按决策树前沿分轮追问关键漏洞并附推荐答案。若当前项目已加载 product-grilling，产品/业务需求优先由其承接；不用于已确认方案的直接执行。
+  Use when the user asks to grill, stress-test, or challenge an idea, design, or plan. Works down the decision tree frontier in focused rounds with recommended options. Not for executing already-approved plans.
 ---
 
-# 方案质询（Grill Me）
+# Stress-Test & Decision Grilling (`grill-me`)
 
-把用户的想法或方案映射为一棵**决策树（design tree）**，持续追问直到双方达成无隐含假设的共识，而不是把所有问题一次甩出或草率动手。
+Map the user's idea or proposal into a **decision tree**, grilling along the unresolved frontier until both sides reach shared understanding with zero hidden assumptions—without dumping every question at once or jumping prematurely into execution.
 
-## 核心推进方式
+## Core Method
 
-1. **事实归 Agent，决策归用户**：凡是能从本地文件、代码、文档或外部一手信源查到的事实，自己查清（繁重调查可派发独立上下文的 `research` 子代理同步检索），绝不把调查工作转成向用户提问。只有真正的取舍与决策才交给用户。
-2. **按前沿（Frontier）分轮推进**：每一轮只抛出**前置条件已 settled、当前无需猜测就能回答**的那一层决策问题；依赖本轮未决答案的下游问题留到下一轮。
-3. **每题必给推荐答案**：每轮通常 1–3 个高影响问题，按重要性排序；用结构化选项（可用 Antigravity 原生 `ask_question`，或直接用编号格式）呈现，并给出明确推荐选项、简短理由与核心取舍，措辞让用户回答“好/同意”即可采纳推荐。
-4. **动态重算前沿**：用户回答后立即更新决策树，释放被阻塞的下游分支，直到前沿清空、没有被默默假设的关键分支为止。
-5. **收尾边界**：关键阻塞全部消除后，输出精简的决策清单、剩余假设、风险与下一步；在用户确认达成共识前，不擅自开始实施。
+1. **Facts belong to the agent; decisions belong to the user**: Resolve any fact discoverable from local files, code, docs, or primary web sources yourself (delegate heavy lookups to the `research` subagent). Only bring genuine trade-offs and choices to the user.
+2. **Walk the frontier one layer at a time**: Each round surfaces only the decisions whose prerequisites are already settled; keep downstream dependent questions for subsequent rounds.
+3. **Always give a recommendation**: Ask 1–3 high-impact questions per round ranked by priority, using structured options (`ask_question` or numbered choices) with a clear recommended option, short rationale, and key trade-off so a quick "yes/agreed" adopts it.
+4. **Recompute the frontier dynamically**: Update the decision tree after every answer, unlock newly unblocked branches, and continue until no critical assumption remains unspoken.
+5. **Clean exit boundary**: Once critical blockers are resolved, summarize locked decisions, remaining assumptions, risks, and next steps. Do not start implementation until the user confirms.
 
-## 来源
+## Attribution
 
-参考 [mattpocock/skills 的 grilling / grill-me](https://github.com/mattpocock/skills/tree/main/skills/productivity/grilling)（MIT 许可，见 [LICENSE.txt](LICENSE.txt)），结合 Antigravity 原生 `ask_question` 与子代理能力适配。
+Adapted from [mattpocock/skills (`grilling` / `grill-me`)](https://github.com/mattpocock/skills/tree/main/skills/productivity/grilling) (MIT License, see [LICENSE.txt](LICENSE.txt)) for Antigravity's native `ask_question` and subagent tools.

@@ -1,33 +1,33 @@
 ---
 name: phase-handoff
 description: >-
-  当完成多阶段任务的某个阶段、收到上下文体量提醒且刚收尾当前里程碑、或用户要求生成/更新交接文档以便新开干净会话继续工作时使用。不用于简单单轮问答或尚未收尾的局部修改。
+  Use when finishing a phase of multi-step work, closing a milestone after a context-weight warning, or preparing a clean handoff document for a fresh session. Skip for quick Q&A or unfinished local edits.
 ---
 
-# 智能阶段交接（Phase Handoff）
+# Phase Handoff
 
-在阶段收尾时由模型自主判断是否创建或更新工作区唯一的 `.handoff/CURRENT.md`，让下一阶段在干净会话里零失忆起步。
+Decide proactively at phase boundaries whether to create or update the workspace's canonical `.handoff/CURRENT.md`, so the next stage begins cleanly in a fresh session without losing locked decisions.
 
-## 自判与克制准则
+## When to Trigger vs. Stay Silent
 
-- **主动执行**：(1) 明确完成一个阶段且后续将进入不同阶段；(2) 收到 `[Context Watch]` 提醒且当前原子步骤刚验证完成；(3) 用户要求交接或准备新开会话。
-- **保持静默**：单轮简单问答、上下文尚轻的同阶段连续迭代、或排障修改尚未收敛时，不写交接文件、不增加流程税。
-- **热缓存例外**：仅当用户想基于刚读入内存的超大原始资料并行做一件短活时，才考虑原生分支复用热缓存；常规切阶段统一用交接文件开新会话。
+- **Run proactively** when: (1) a distinct phase is complete and the next phase has a different focus; (2) `[Context Watch]` warns of heavy context and the current atomic step is verified; (3) the user asks to hand off or start fresh.
+- **Stay silent** for quick single-turn answers, light same-phase iterations, or mid-debug changes that have not converged yet.
+- **Warm-cache exception**: Only prefer a native session branch if the user wants a quick side task over huge raw context already loaded in memory; for standard phase transitions, hand off to a fresh session.
 
-## 一轮直出用法
+## One-Shot Command
 
-直接传结构化参数运行 `handoff-init`，一次调用即可完成新建/增量更新、保留既有锁定决策与旧版自动归档（无需二次编辑）：
+Pass structured flags to `handoff-init` to create or update `.handoff/CURRENT.md`, preserve prior locked decisions, and archive the previous version in one call:
 
 ```bash
 handoff-init \
-  --topic "<主题>" \
-  --from-phase "<刚完成阶段>" \
-  --to-phase "<下一阶段>" \
-  --goal "<1-2 句当前目标与边界>" \
-  --decision "<已锁定决策 1>" \
-  --key-file "<精确路径>（作用与关键行号）" \
-  --verified "<实际验证结果>" \
-  --next "<新会话第一步动作>"
+  --topic "<short topic>" \
+  --from-phase "<completed phase>" \
+  --to-phase "<next phase>" \
+  --goal "<1-2 sentence goal and scope boundary>" \
+  --decision "<locked decision 1>" \
+  --key-file "<exact path (role and key line numbers)>" \
+  --verified "<actual verification result>" \
+  --next "<first action for the new session>"
 ```
 
-完成后在回复末尾附上一句 `suggestedOpener`，方便用户直接复制到新会话接力。仅在用户明确要求时追加 `--spawn-session` 直接拉起新会话。
+End your reply with the `suggestedOpener` one-liner so the user can paste it straight into a new session. Pass `--spawn-session` only when the user explicitly asks to open the new conversation automatically.
