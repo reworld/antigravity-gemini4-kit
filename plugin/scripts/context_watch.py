@@ -7,8 +7,8 @@ Signals (all computed locally in <10ms):
    - Level 2 (HEAVY):    >= 1.6 MB (~450k est. tokens) -> strong handoff nudge (once).
 2. Phase-shift awareness:
    - When transcript >= 450 KB AND >= 6 user turns AND `lastUserInput` clearly shifts
-     into a new phase (e.g., PRD / implementation / review / new task), fires a single
-     phase-boundary hint even before 900 KB; stays silent during hot same-phase edits.
+     into a new phase (e.g., design -> implementation -> testing / review / new task),
+     fires a single phase-boundary hint even before 900 KB; stays silent during hot same-phase edits.
 """
 
 from __future__ import annotations
@@ -28,9 +28,9 @@ MODERATE_BYTES = int(os.environ.get("AGY_CTX_MODERATE_BYTES", 900_000))      # ~
 HEAVY_BYTES = int(os.environ.get("AGY_CTX_HEAVY_BYTES", 1_600_000))          # ~450k est. tokens
 
 PHASE_SHIFT_PATTERN = re.compile(
-    r"(下一阶段|下一个阶段|进入.{0,6}阶段|阶段.{0,4}完成|原型(已)?确认|方案(已)?确认|"
-    r"开始写\s*PRD|开始正式|开始开发|开始实现|现在开始做|写(一份)?复盘|换(一)?个(新)?任务|"
-    r"next phase|move on to|start implementing|now write the prd|switch to a new task)",
+    r"(下一阶段|下一个阶段|进入.{0,6}阶段|阶段.{0,4}完成|方案(已)?确认|设计(已)?定稿|调研(已)?完成|"
+    r"开始正式|开始开发|开始实现|开始测试|进入联调|开始评审|现在开始做|写(一份)?复盘|换(一)?个(新)?任务|"
+    r"next phase|move on to|design approved|spec finalized|start implementing|move to testing|switch to a new task)",
     re.I,
 )
 

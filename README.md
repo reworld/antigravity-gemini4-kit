@@ -18,8 +18,8 @@
 | :--- | :--- | :--- | :--- |
 | **全局规则** | `AGENTS.md` | `plugin/rules/AGENTS.md` | 一屏以内的 7 条跨会话核心原则（确认边界、长任务监控、一手核验、遵循局部风格、视觉自检、主动交接、简洁结论） |
 | **生命周期 Hooks** | `safety_guard.py`<br>`context_watch.py` | `plugin/hooks.json`<br>`plugin/scripts/` | `PreToolUse`：硬拦截删根/删家目录（含 Windows PowerShell `Remove-Item -Recurse -Force` / `format`），对 `git push --force`、`git reset --hard`、`curl \| bash`、`irm \| iex` 等强制弹窗确认<br>`PreInvocation`：零噪音监测会话体积与切阶段信号（450 KB 切阶段感知 / 900 KB 温和提醒 / 1.6 MB 强提醒） |
-| **按需核心 Skills** | `phase-handoff`<br>`render-preview`<br>`clip-web` | `plugin/skills/` | 阶段交接自判与一轮直出、统一视觉渲染验收、通过 Chrome DevTools MCP 剪藏 X 长文/公众号/网页图文为本地离线 Markdown |
-| **全局 CLI 工具** | `render-preview`<br>`agy-doctor`<br>`clip-save`<br>`handoff-init` | macOS/Linux 软链至 `~/.local/bin/`<br>Windows 生成 `%USERPROFILE%\.local\bin\*.cmd` | 4 个 Python 3 标准库零依赖脚本，直接支持命令行调用与 Agent 工具调用 |
+| **按需核心 Skills** | `phase-handoff`<br>`render-preview` | `plugin/skills/` | 阶段交接自判与一轮直出、统一视觉渲染验收 |
+| **全局 CLI 工具** | `render-preview`<br>`agy-doctor`<br>`handoff-init` | macOS/Linux 软链至 `~/.local/bin/`<br>Windows 生成 `%USERPROFILE%\.local\bin\*.cmd` | 3 个 Python 3 标准库零依赖脚本，直接支持命令行调用与 Agent 工具调用 |
 | **可选通用 Skills** | `grill-me`<br>`research` | `skills-optional/` | 参考 `mattpocock/skills`（MIT）优化的决策树前沿质询与一手信源调研技能，已清除跨平台幽灵引用并适配 Antigravity |
 
 ---
@@ -37,7 +37,7 @@ cd antigravity-gemini4-kit
 
 常用参数：
 * `./install.sh --dry-run`：仅预览变更，不改任何文件
-* `./install.sh --plugin-only`：只装 `gemini4-workflow` 插件与 4 个 CLI，不装 `grill-me` / `research`
+* `./install.sh --plugin-only`：只装 `gemini4-workflow` 插件与 3 个 CLI，不装 `grill-me` / `research`
 * `./install.sh --force`：强制覆盖已存在的 `grill-me` / `research`
 * `./uninstall.sh`：一键卸载插件、Hooks 与 CLI 软链（加 `--remove-optional-skills` 连同可选技能一并移除）
 
@@ -50,7 +50,7 @@ cd antigravity-gemini4-kit
 
 常用参数：
 * `.\install.ps1 -DryRun`：仅预览变更，不改任何文件
-* `.\install.ps1 -PluginOnly`：只装插件与 4 个 `.cmd` CLI，不装 `grill-me` / `research`
+* `.\install.ps1 -PluginOnly`：只装插件与 3 个 `.cmd` CLI，不装 `grill-me` / `research`
 * `.\install.ps1 -Force`：强制覆盖已存在的 `grill-me` / `research`
 * `.\uninstall.ps1`：一键卸载插件、Hooks 与 `.cmd` 包装器（加 `-RemoveOptionalSkills` 一并移除可选技能）
 
@@ -99,19 +99,16 @@ render-preview doc ./report.docx --pages 1-5
 ### 3. 一轮直出阶段交接文档
 ```bash
 handoff-init \
-  --topic "功能迭代" \
-  --from-phase "原型评审" \
-  --to-phase "PRD撰写" \
-  --goal "基于已确认原型产出可交付 PRD" \
-  --decision "采用三栏交互结构" \
-  --key-file "demo/index.html（已确认原型）" \
-  --verified "桌面/移动端渲染验收通过" \
-  --next "起草第 1-8 章 PRD"
+  --topic "认证模块重构" \
+  --from-phase "方案设计" \
+  --to-phase "核心实现" \
+  --goal "完成 JWT 刷新链路重构并保持现有接口向后兼容" \
+  --decision "Refresh Token 改为单次轮换并写入独立黑名单表" \
+  --key-file "src/auth/token.ts（当前签发与校验入口）" \
+  --verified "既有登录集成测试 24/24 通过" \
+  --next "实现轮换逻辑并补充过期并发单测"
 ```
 * 固定维护工作区唯一的 `.handoff/CURRENT.md`；更新时自动归档旧版到 `.handoff/archive/` 并保留历史已锁定决策。
-
-### 4. Chrome 图文剪藏
-前提：已在 `~/.gemini/config/mcp_config.json` 配置 `chrome-devtools` MCP。在 Antigravity 中直接说“通过 Chrome 把这篇文章图文保存为本地 md”即可自动触发 `clip-web` 技能，调用 `extract_article.js` + `clip-save` 下载原图并生成离线 Markdown。
 
 ---
 

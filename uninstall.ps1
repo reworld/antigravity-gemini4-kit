@@ -33,7 +33,7 @@ if (Test-Path $PluginDest) {
 }
 
 Write-Host "==> Removing CLI wrappers from $BinDest"
-foreach ($cli in @("render-preview", "agy-doctor", "clip-save", "handoff-init")) {
+foreach ($cli in @("render-preview", "agy-doctor", "handoff-init")) {
     foreach ($f in @((Join-Path $BinDest "$cli.cmd"), (Join-Path $BinDest $cli))) {
         if (Test-Path $f) {
             Remove-Item -Force $f

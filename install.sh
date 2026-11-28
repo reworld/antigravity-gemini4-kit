@@ -112,7 +112,6 @@ fi
 echo "==> Symlinking CLI tools into ${BIN_DEST}"
 run ln -sf "${PLUGIN_DEST}/scripts/render_preview.py" "${BIN_DEST}/render-preview"
 run ln -sf "${PLUGIN_DEST}/scripts/agy_doctor.py" "${BIN_DEST}/agy-doctor"
-run ln -sf "${PLUGIN_DEST}/scripts/clip_save.py" "${BIN_DEST}/clip-save"
 run ln -sf "${PLUGIN_DEST}/scripts/handoff_init.py" "${BIN_DEST}/handoff-init"
 
 if [[ "$IS_WINDOWS" -eq 1 && "$DRY_RUN" -eq 0 ]]; then
@@ -126,7 +125,6 @@ py_exe = sys.argv[3]
 cli_map = {
     "render-preview": "render_preview.py",
     "agy-doctor": "agy_doctor.py",
-    "clip-save": "clip_save.py",
     "handoff-init": "handoff_init.py",
 }
 for cli, py_name in cli_map.items():

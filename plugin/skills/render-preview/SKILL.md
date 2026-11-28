@@ -1,7 +1,7 @@
 ---
 name: render-preview
 description: >-
-  当需要把网页、本地 HTML 原型、PDF、Word/PPT/Excel 或 Markdown 渲染成 PNG 截图以便直接看图验收排版、对齐与截断问题时使用。不用于需要多步交互点击的浏览器流程。
+  当需要把网页、本地 HTML 页面、PDF、Word/PPT/Excel 或 Markdown 渲染成 PNG 截图以便直接看图验收排版、对齐与截断问题时使用。不用于需要多步交互点击的浏览器流程。
 ---
 
 # 视觉预览自检（render-preview）

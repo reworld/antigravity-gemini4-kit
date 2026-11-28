@@ -29,8 +29,8 @@ echo "==> Removing plugin directory ${PLUGIN_DEST}"
 rm -rf "${PLUGIN_DEST}"
 
 echo "==> Removing CLI symlinks from ${BIN_DEST}"
-rm -f "${BIN_DEST}/render-preview" "${BIN_DEST}/agy-doctor" "${BIN_DEST}/clip-save" "${BIN_DEST}/handoff-init" \
-      "${BIN_DEST}/render-preview.cmd" "${BIN_DEST}/agy-doctor.cmd" "${BIN_DEST}/clip-save.cmd" "${BIN_DEST}/handoff-init.cmd"
+rm -f "${BIN_DEST}/render-preview" "${BIN_DEST}/agy-doctor" "${BIN_DEST}/handoff-init" \
+      "${BIN_DEST}/render-preview.cmd" "${BIN_DEST}/agy-doctor.cmd" "${BIN_DEST}/handoff-init.cmd"
 
 find_python() {
   local cand

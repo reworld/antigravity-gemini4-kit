@@ -8,11 +8,10 @@
 
 | 能力 | 最低依赖 | 可选增强 |
 | :--- | :--- | :--- |
-| 核心插件、Hooks、`agy-doctor`、`handoff-init`、`clip-save` | Python 3.9+（仅用标准库；Windows 需安装真实 Python，避免 Microsoft Store `python3` 占位符） | 无 |
+| 核心插件、Hooks、`agy-doctor`、`handoff-init` | Python 3.9+（仅用标准库；Windows 需安装真实 Python，避免 Microsoft Store `python3` 占位符） | 无 |
 | `render-preview html`（全页高清截图） | 本机 Chrome / Chromium / Edge + Node 20+（内置 `WebSocket` / `fetch`） | 无（零 Playwright 依赖） |
 | `render-preview pdf` | macOS 原生 `swift`（PDFKit）或 `pdftoppm` | macOS `brew install poppler` / Linux `apt install poppler-utils` / Windows `winget install oschwartz10612.Poppler` |
 | `render-preview doc`（Word/PPT/Excel） | macOS 原生 `qlmanage`（首页预览）或 LibreOffice | macOS `brew install --cask libreoffice` / Windows `winget install TheDocumentFoundation.LibreOffice` |
-| `clip-web`（Chrome 图文剪藏） | `~/.gemini/config/mcp_config.json` 已配 `chrome-devtools` MCP | Chrome 开启远程调试或 `--autoConnect` |
 
 ---
 
@@ -81,38 +80,7 @@ agy-doctor
 
 ---
 
-## 3. Chrome DevTools MCP 参考配置（供 `clip-web` 使用）
-
-如需在目标机器启用 `clip-web` 控制本机 Chrome 剪藏文章，可在 `~/.gemini/config/mcp_config.json` 中加入：
-
-**macOS / Linux：**
-```json
-{
-  "mcpServers": {
-    "chrome-devtools": {
-      "command": "npx",
-      "args": ["-y", "chrome-devtools-mcp@latest", "--autoConnect", "--no-usage-statistics"]
-    }
-  }
-}
-```
-*(若 `npx` 不在默认 PATH 中，请替换为绝对路径并在 `env.PATH` 中补齐 Node 路径。)*
-
-**Windows：**
-```json
-{
-  "mcpServers": {
-    "chrome-devtools": {
-      "command": "C:\\Program Files\\nodejs\\npx.cmd",
-      "args": ["-y", "chrome-devtools-mcp@latest", "--autoConnect", "--no-usage-statistics"]
-    }
-  }
-}
-```
-
----
-
-## 4. Windows 专属避坑速查
+## 3. Windows 专属避坑速查
 
 | 常见坑点 | 原因 | 套件内置解法 |
 | :--- | :--- | :--- |
@@ -124,7 +92,7 @@ agy-doctor
 
 ---
 
-## 5. 一键交给目标机器 Antigravity 执行的迁移提示词（分端版）
+## 4. 一键交给目标机器 Antigravity 执行的迁移提示词（分端版）
 
 ### macOS / Linux 专用提示词
 ```text

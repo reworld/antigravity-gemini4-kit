@@ -146,7 +146,6 @@ Write-Host "==> Creating CLI wrappers in $BinDest"
 $CliMap = [ordered]@{
     "render-preview" = "render_preview.py"
     "agy-doctor"     = "agy_doctor.py"
-    "clip-save"      = "clip_save.py"
     "handoff-init"   = "handoff_init.py"
 }
 foreach ($kv in $CliMap.GetEnumerator()) {
