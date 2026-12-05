@@ -3,8 +3,10 @@
 
 Signals (all computed locally in <10ms):
 1. Transcript size calibrated to Gemini 4 Neon's 1M window & ~500k compaction ceiling:
-   - Level 1 (MODERATE): >= 900 KB (~260k est. tokens) -> gentle post-milestone eval (once).
-   - Level 2 (HEAVY):    >= 1.6 MB (~450k est. tokens) -> strong handoff nudge (once).
+   - Level 1 (MODERATE): >= 900 KB (~260k est. tokens) -> gentle overlap-based routing check (once).
+   - Level 2 (HEAVY):    >= 1.6 MB (~450k est. tokens) -> strong routing nudge: `/compact` for
+     high-overlap same-module continuation with clean history, or `phase-handoff` for new modules,
+     major phase shifts, or noisy dead-end debug history (once).
 2. Phase-shift awareness:
    - When transcript >= 450 KB AND >= 6 user turns AND `lastUserInput` clearly shifts
      into a new phase (e.g., design -> implementation -> testing / review / new task),
@@ -133,16 +135,18 @@ def evaluate(payload: dict) -> dict:
         if target_level == 1:
             msg = (
                 f"[Context Watch] Transcript reached ~{size_bytes // 1024} KB (~{est_k_tokens}k est. tokens). "
-                f"Keep hot cache while finishing the current step; once this milestone closes cleanly, "
-                f"evaluate handing off to a fresh session. Rule: if the next direction is unspecified, ask via "
-                f"`ask_question` (recommendations + TBD option) first, then run `handoff-init` to write "
-                f"`.handoff/CURRENT.md` and include its `suggestedOpener`.{hint}"
+                f"Keep hot cache while finishing the current step. Once this step closes, route by overlap: "
+                f"if the next step continues the same module with high overlap and clean history, recommend `/compact` in place; "
+                f"if switching to a new/different module, crossing a major phase, or clearing dead-end debug noise, confirm the next "
+                f"direction via `ask_question` (when unspecified) and run `handoff-init` to write `.handoff/CURRENT.md` before offering a fresh session.{hint}"
             )
         else:
             msg = (
                 f"[Context Watch] Transcript is heavy (~{size_bytes // 1024} KB, ~{est_k_tokens}k est. tokens, near 500k ceiling). "
-                f"Avoid mid-task compaction; as soon as the current atomic step is verified, confirm the next direction "
-                f"via `ask_question` if unspecified, then run `handoff-init` to write `.handoff/CURRENT.md` and end with its `suggestedOpener`.{hint}"
+                f"As soon as the current atomic step is verified, reduce context by overlap: "
+                f"for high-overlap same-module continuation with clean history, recommend `/compact` in place (with brief focus notes); "
+                f"for a new/different module, major phase shift, or heavy dead-end debug noise, confirm the next direction via `ask_question` "
+                f"if unspecified, run `handoff-init` to write `.handoff/CURRENT.md`, and end with its `suggestedOpener`.{hint}"
             )
         return {"injectSteps": [{"systemMessage": {"systemMessage": msg}}]}
 
@@ -158,8 +162,8 @@ def evaluate(payload: dict) -> dict:
         save_state(st_path, state)
         msg = (
             f"[Context Watch] Context grew to ~{size_bytes // 1024} KB (~{est_k_tokens}k est. tokens) with no "
-            f"`.handoff/CURRENT.md` update yet. When closing this milestone, confirm the next step via `ask_question` "
-            f"if unspecified and run `handoff-init` before suggesting a fresh session."
+            f"`.handoff/CURRENT.md` update yet. When closing this milestone, recommend `/compact` for high-overlap same-module work "
+            f"with clean history, or confirm the next step via `ask_question` and run `handoff-init` before suggesting a fresh session for a new module/phase."
         )
         return {"injectSteps": [{"systemMessage": {"systemMessage": msg}}]}
 
@@ -175,8 +179,9 @@ def evaluate(payload: dict) -> dict:
         save_state(st_path, state)
         msg = (
             f"[Context Watch] Detected a likely phase shift after {user_turns} turns (~{size_bytes // 1024} KB, ~{est_k_tokens}k est. tokens). "
-            f"If the previous phase's raw exploration is no longer needed, confirm the next direction via `ask_question` if unspecified, "
-            f"then run `handoff-init` to write `.handoff/CURRENT.md` before offering a fresh session.{hint}"
+            f"If moving to a distinct module/phase where earlier raw exploration would pollute context, confirm the next direction via `ask_question` "
+            f"if unspecified, then run `handoff-init` to write `.handoff/CURRENT.md` before offering a fresh session; "
+            f"if staying tightly coupled to the current module with clean history, keep working (or use `/compact` when heavy).{hint}"
         )
         return {"injectSteps": [{"systemMessage": {"systemMessage": msg}}]}
 

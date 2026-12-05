@@ -10,7 +10,7 @@
 | **2. 工具规则只写一次 + 输出受控** | 提示词与工具描述重复，大段 stdout 污染上下文 | 3 个 CLI 均自带强类型 `argparse` 接口、明确报错与精简 JSON 输出；`PreToolUse` 安全守卫用确定性脚本替代口头反复叮嘱 |
 | **3. 按需加载轻量 Skill** | 臃肿的项目文档和首轮全量 Skill 挤压有效上下文 | 全部技能采用“一句话触发边界 + 按需读取”；配 `agy-doctor` 持续监控超长 `SKILL.md` 与重复项 |
 | **4. 视觉参考与验收闭环** | 文字描述 UI/排版误差大，交付前缺乏看图检查 | `render-preview` CLI + 轻量 `render-preview` Skill，一键产出 PNG 并强制 `read_file` 看图核验 |
-| **5. 阶段交接替代中途压缩** | 中途压缩破坏 Prompt Cache 且丢失行级细节 | `context_watch.py`（阶段 + 体量双感知）+ `handoff-init`（一轮直出 `.handoff/CURRENT.md` + 归档） |
+| **5. 按重叠度治理上下文（`/compact` vs. 交接）** | 盲目压缩会丢细节，而同模块强行换会话又要冷启动重读文件 | `context_watch.py` + `phase-handoff` 按重叠度分流：同模块高重叠且历史干净优先原地 `/compact`；新模块、跨阶段或清试错噪音则走 `.handoff/CURRENT.md` 换干净会话 |
 
 ---
 
@@ -53,12 +53,15 @@
 
 ---
 
-## 3. 阶段交接文件生命周期（`.handoff/CURRENT.md`）
+## 3. 上下文路由与阶段交接生命周期（`.handoff/CURRENT.md`）
 
-1. **先确认下一步方向**：当用户尚未明确下一步要做什么时，`phase-handoff` 会在同一轮内先通过 `ask_question` 弹出 2–3 个具体推荐项 + “暂时没想好”阶段沉淀项 + UI 自带 `Other` 手动输入；若用户已明确下一步，则直接跳过提问。
-2. **单一活跃文件**：每个工作区始终维护唯一的 `.handoff/CURRENT.md`，避免多个带日期文件导致新会话不知该读哪一份。
-3. **详实本期笔记 + 差异化下期衔接**：`handoff-init` 接受 `--goal`、`--note`、`--decision`、`--key-file`、`--verified`、`--risk`、`--next` 以及 `--tbd` / `--candidate`（按输入自动适配中英文模板，或显式传 `--lang zh|en`）。无论下一步是否已定，本期任务笔记都保持同样详实；`--tbd` 模式下会自动生成候选方向清单与“先恢复上下文、暂不动代码”的安全 `suggestedOpener`。
-4. **增量更新与自动归档**：当 `.handoff/CURRENT.md` 已存在时，再次调用 `handoff-init` 会：
+1. **按重叠度分流（`/compact` vs. Handoff）**：
+   * **高重叠 + 历史干净**（上下文偏重，但下一步仍在同一模块紧密续做）：留在当前会话，建议执行 `/compact`（附聚焦保留要点），保住细粒度工作记忆并省去冷启动重读文件。
+   * **低重叠 / 新模块 / 跨阶段 / 强试错噪音**：走 `phase-handoff` 写 `.handoff/CURRENT.md` 换新会话，彻底隔绝无关代码与走偏的旧假设，防止上下文污染。
+2. **先确认下一步方向再自动分流**：当用户尚未明确下一步要做什么时，`phase-handoff` 会在同一轮内先通过 `ask_question` 弹出 2–3 个具体推荐项 + “暂时没想好”阶段沉淀项 + UI 自带 `Other` 手动输入（若已明确则跳过提问），并根据选择自动路由到原地 `/compact`、已确认 `handoff-init` 或 `--tbd` 阶段沉淀。
+3. **单一活跃文件**：每个工作区始终维护唯一的 `.handoff/CURRENT.md`，避免多个带日期文件导致新会话不知该读哪一份。
+4. **详实本期笔记 + 差异化下期衔接**：`handoff-init` 接受 `--goal`、`--note`、`--decision`、`--key-file`、`--verified`、`--risk`、`--next` 以及 `--tbd` / `--candidate`（按输入自动适配中英文模板，或显式传 `--lang zh|en`）。无论下一步是否已定，本期任务笔记都保持同样详实；`--tbd` 模式下会自动生成候选方向清单与“先恢复上下文、暂不动代码”的安全 `suggestedOpener`。
+5. **增量更新与自动归档**：当 `.handoff/CURRENT.md` 已存在时，再次调用 `handoff-init` 会：
    * 先把上一版原样备份到 `.handoff/archive/YYYYMMDD-HHMMSS-<旧主题>.md`；
    * 自动兼容新旧版模板（`## 2.` / `## 3.`），提取并合并去重上一版已锁定决策（如需清空重来可传 `--replace-decisions`）；
    * 自动输出适配当前模式的 `suggestedOpener`。

@@ -10,7 +10,7 @@ Inspired by Philipp Schmid's (`@_philschmid`, Google DeepMind Staff Engineer) *"
 2. **State tool interfaces once with controlled output**: Every CLI provides typed `argparse` flags, actionable errors, and compact JSON output instead of dumping raw logs into the conversation.
 3. **Load lightweight skills on demand & isolate by project**: Core workflows live in lean on-demand skills; project-specific skills stay scoped under `<project>/.agents/skills/`.
 4. **Make visual self-inspection muscle memory**: Built-in zero-dependency `render-preview` CLI renders HTML/URLs, PDFs, Office docs, and Markdown to PNG for direct image inspection.
-5. **Proactive phase handoff over mid-task compaction**: Dual-signal `PreInvocation` context/phase hook + one-shot `handoff-init` writes `.handoff/CURRENT.md`, preserving prompt cache and preventing long-session drift.
+5. **Overlap-aware context routing (`/compact` vs. phase handoff)**: Dual-signal `PreInvocation` context/phase hook routes heavy sessions by overlap—recommending in-place `/compact` for high-overlap same-module continuation (with clean history) and one-shot `.handoff/CURRENT.md` fresh-session handoffs for new/unrelated modules, major phase shifts, or noisy dead-end debugging.
 
 ---
 
@@ -20,7 +20,7 @@ Inspired by Philipp Schmid's (`@_philschmid`, Google DeepMind Staff Engineer) *"
 | :--- | :--- | :--- | :--- |
 | **Global Rules** | `AGENTS.md` | `plugin/rules/AGENTS.md` | 7 concise cross-session principles under one screen (confirm external/destructive writes, monitor long jobs, verify primary sources, match local style, visually inspect deliverables, proactive handoff, concise replies) |
 | **Lifecycle Hooks** | `safety_guard.py`<br>`context_watch.py`<br>`handoff_guard.py` | `plugin/hooks.json`<br>`plugin/scripts/` | `PreToolUse`: hard-blocks root/home/disk wipes (POSIX + Windows PowerShell/CMD) and forces confirmation on `git push --force`, `git reset --hard`, `curl \| bash`, `irm \| iex`, etc.<br>`PreInvocation`: silent context-size & phase-shift watcher (450 KB phase check / 900 KB gentle nudge / 1.6 MB strong nudge)<br>`Stop`: prevents empty "start a fresh session" advice when `.handoff/CURRENT.md` wasn't written (ignores quoted examples/code blocks) |
-| **Core Skills** | `phase-handoff`<br>`render-preview` | `plugin/skills/`<br>`locales/zh-CN/plugin/skills/` | Interactive next-step confirmation (`ask_question` with recommendations, custom input, or TBD checkpoint) + one-shot `.handoff/CURRENT.md`, plus unified visual preview verification (English default; `--lang zh` / `-Lang zh` for Chinese) |
+| **Core Skills** | `phase-handoff`<br>`render-preview` | `plugin/skills/`<br>`locales/zh-CN/plugin/skills/` | Overlap-aware context routing (`/compact` for high-overlap same-module work vs. `ask_question` + one-shot `.handoff/CURRENT.md` / `--tbd` checkpoint for module/phase shifts), plus unified visual preview verification (English default; `--lang zh` / `-Lang zh` for Chinese) |
 | **Global CLIs** | `render-preview`<br>`agy-doctor`<br>`handoff-init` | `~/.local/bin/` (symlinks on macOS/Linux; `.cmd` wrappers on Windows) | 3 zero-dependency Python 3 stdlib CLIs usable directly from terminal or agent tool calls |
 | **Optional Skills** | `grill-me`<br>`research` | `skills-optional/`<br>`locales/zh-CN/skills-optional/` | Decision-tree frontier grilling and primary-source research skills adapted from `mattpocock/skills` (MIT) for Antigravity |
 

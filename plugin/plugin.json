@@ -1,6 +1,6 @@
 {
   "name": "gemini4-workflow",
   "displayName": "Gemini 4 Workflow & Preferences",
-  "version": "1.1.0",
-  "description": "Lean global rules and phase-handoff workflow tailored for Gemini 4 Neon in Antigravity."
+  "version": "1.2.0",
+  "description": "Lean global rules and overlap-aware context routing (/compact vs. phase handoff) tailored for Gemini 4 Neon in Antigravity."
 }

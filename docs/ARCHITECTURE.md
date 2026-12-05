@@ -10,7 +10,7 @@
 | **2. Define tool rules once + control output** | Repeated tool instructions and huge stdout logs pollute context | All 3 CLIs provide typed `argparse` flags, clear errors, and compact JSON output; `PreToolUse` safety guard replaces repeated verbal warnings with deterministic checks |
 | **3. Load lightweight skills on demand** | Bloated project docs and verbose Turn-1 skills crowd working memory | Every skill uses one-sentence trigger boundaries and on-demand reading; `agy-doctor` continuously audits oversized `SKILL.md` files and duplicates |
 | **4. Visual references & self-inspection** | Text descriptions miss layout/alignment defects before delivery | `render-preview` CLI + lean `render-preview` skill renders deliverables to PNG for direct `read_file` verification |
-| **5. Phase handoff over mid-task compaction** | Mid-task compaction breaks prompt cache and drops line-level details | `context_watch.py` (phase + size watcher) + `handoff-init` (one-shot `.handoff/CURRENT.md` + archiving) |
+| **5. Context hygiene over blind compaction** | Blind mid-task compaction loses details, while forcing a fresh session mid-module wastes cold-start reads | `context_watch.py` + `phase-handoff` route by overlap: `/compact` in place for high-overlap same-module continuation with clean history; `.handoff/CURRENT.md` fresh-session handoff for new/different modules, major phase shifts, or noisy debug history |
 
 ---
 
@@ -53,12 +53,15 @@ Configured in `plugin/hooks.json` following Antigravity's native plugin spec (ro
 
 ---
 
-## 3. Handoff Document Lifecycle (`.handoff/CURRENT.md`)
+## 3. Context Routing & Handoff Lifecycle (`.handoff/CURRENT.md`)
 
-1. **Interactive next-step confirmation**: When the next phase is not yet stated by the user, `phase-handoff` calls `ask_question` first (2–3 concrete recommendations, a "Not decided yet" checkpoint option, plus the UI's built-in `Other` custom input) within the same turn—skipping the prompt if the user already specified the next step.
-2. **Single canonical file**: Every workspace maintains one `.handoff/CURRENT.md` so fresh sessions never guess which dated file is authoritative.
-3. **One-shot write with thorough session notes & tailored next-phase framing**: `handoff-init` accepts `--goal`, `--note`, `--decision`, `--key-file`, `--verified`, `--risk`, `--next`, plus `--tbd` / `--candidate` (auto-detecting English vs. Chinese, or accepting `--lang en|zh`). Both confirmed and TBD modes preserve equally detailed session notes, while `--tbd` writes candidate directions and a restore-context-only `suggestedOpener` so the fresh session waits before editing code.
-4. **Incremental updates & automatic archiving**: When `.handoff/CURRENT.md` already exists, `handoff-init`:
+1. **Overlap-based routing (`/compact` vs. Handoff)**:
+   * **High overlap + clean history** (continuing the same tightly coupled module when context grows heavy): stay in the current session and recommend `/compact` with brief focus bullets—preserving fine-grained working memory and avoiding cold-start re-reads.
+   * **Low overlap / module or phase shift / noisy dead-end debug history**: hand off to a fresh session via `.handoff/CURRENT.md` so stale code or abandoned hypotheses cannot pollute the next task.
+2. **Interactive next-step confirmation**: When the next phase is not yet stated by the user, `phase-handoff` calls `ask_question` first (2–3 concrete recommendations, a "Not decided yet" checkpoint option, plus the UI's built-in `Other` custom input) within the same turn—skipping the prompt if the user already specified the next step—and routes the result to `/compact`, confirmed `handoff-init`, or `--tbd` checkpoint accordingly.
+3. **Single canonical file**: Every workspace maintains one `.handoff/CURRENT.md` so fresh sessions never guess which dated file is authoritative.
+4. **One-shot write with thorough session notes & tailored next-phase framing**: `handoff-init` accepts `--goal`, `--note`, `--decision`, `--key-file`, `--verified`, `--risk`, `--next`, plus `--tbd` / `--candidate` (auto-detecting English vs. Chinese, or accepting `--lang en|zh`). Both confirmed and TBD modes preserve equally detailed session notes, while `--tbd` writes candidate directions and a restore-context-only `suggestedOpener` so the fresh session waits before editing code.
+5. **Incremental updates & automatic archiving**: When `.handoff/CURRENT.md` already exists, `handoff-init`:
    * Archives the prior version verbatim to `.handoff/archive/YYYYMMDD-HHMMSS-<old-topic>.md`.
    * Extracts and deduplicates prior locked decisions automatically across both v1 (`## 2.`) and v2 (`## 3.`) templates (pass `--replace-decisions` to start fresh).
    * Returns a ready-to-paste `suggestedOpener` for the new conversation.

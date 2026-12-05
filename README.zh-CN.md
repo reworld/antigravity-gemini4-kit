@@ -10,7 +10,7 @@
 2. **工具接口一次说清、输出受控**：全部配套脚本提供强类型 CLI 参数、清晰报错与精简 JSON 输出，不向对话灌大段原始日志。
 3. **按需加载与项目域隔离**：核心能力封装为轻量按需 Skill，业务专属 Skill 下沉到各自项目的 `.agents/skills/`。
 4. **视觉自检成为肌肉记忆**：内置零外部依赖的 `render-preview` CLI，直接把 HTML/URL、PDF、Office 文档与 Markdown 渲染为 PNG 供模型看图验收。
-5. **主动阶段交接替代中途压缩**：用 `PreInvocation` 阶段/体量双感知 Hook + `handoff-init` 一轮直出 `.handoff/CURRENT.md`，保护 Prompt Cache 并避免长会话失忆。
+5. **按重叠度智能路由上下文（`/compact` vs. 阶段交接）**：用 `PreInvocation` 阶段/体量双感知 Hook 做上下文分流——同模块高重叠且脉络干净时优先原地 `/compact` 保留细节连续性；切换到新模块、跨大阶段或需清理大量试错噪音时，再由 `handoff-init` 一轮直出 `.handoff/CURRENT.md` 换干净会话防污染。
 
 ---
 
@@ -20,7 +20,7 @@
 | :--- | :--- | :--- | :--- |
 | **全局规则** | `AGENTS.md` | `plugin/rules/AGENTS.md` | 一屏以内的 7 条跨会话核心原则（确认边界、长任务监控、一手核验、遵循局部风格、视觉自检、主动交接、简洁结论） |
 | **生命周期 Hooks** | `safety_guard.py`<br>`context_watch.py`<br>`handoff_guard.py` | `plugin/hooks.json`<br>`plugin/scripts/` | `PreToolUse`：硬拦截删根/删家目录（含 Windows PowerShell `Remove-Item -Recurse -Force` / `format`），对 `git push --force`、`git reset --hard`、`curl \| bash`、`irm \| iex` 等强制弹窗确认<br>`PreInvocation`：零噪音监测会话体积与切阶段信号（450 KB 切阶段感知 / 900 KB 温和提醒 / 1.6 MB 强提醒）<br>`Stop`：兜底拦截“未写 `.handoff/CURRENT.md` 却空口建议新开会话”（自动忽略代码块/引号引用，避免元讨论误伤） |
-| **按需核心 Skills** | `phase-handoff`<br>`render-preview` | `plugin/skills/`<br>`locales/zh-CN/plugin/skills/` | 交互式确认下一步方向（`ask_question` 提供推荐、自定义输入与“暂时没想好”沉淀模式）+ 一轮直出 `.handoff/CURRENT.md`、统一视觉渲染验收（默认英文，传 `--lang zh` / `-Lang zh` 安装中文版） |
+| **按需核心 Skills** | `phase-handoff`<br>`render-preview` | `plugin/skills/`<br>`locales/zh-CN/plugin/skills/` | 上下文重叠度路由（同模块高重叠优先 `/compact`；新模块/跨阶段/清试错噪音或待定时通过 `ask_question` + 一轮直出 `.handoff/CURRENT.md`）与统一视觉渲染验收（默认英文，传 `--lang zh` / `-Lang zh` 安装中文版） |
 | **全局 CLI 工具** | `render-preview`<br>`agy-doctor`<br>`handoff-init` | macOS/Linux 软链至 `~/.local/bin/`<br>Windows 生成 `%USERPROFILE%\.local\bin\*.cmd` | 3 个 Python 3 标准库零依赖脚本，直接支持命令行调用与 Agent 工具调用 |
 | **可选通用 Skills** | `grill-me`<br>`research` | `skills-optional/`<br>`locales/zh-CN/skills-optional/` | 参考 `mattpocock/skills`（MIT）优化的决策树前沿质询与一手信源调研技能，已适配 Antigravity 并提供中英文双语版本 |
 

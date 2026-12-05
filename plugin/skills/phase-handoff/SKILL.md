@@ -1,33 +1,41 @@
 ---
 name: phase-handoff
 description: >-
-  Use when finishing a phase of multi-step work, closing a milestone after a context-weight warning, or preparing a clean handoff document for a fresh session. Skip for quick Q&A or unfinished local edits.
+  Use at phase boundaries or context warnings to choose between in-place /compact (high-overlap same-module work) and .handoff/CURRENT.md handoff (new modules, phase shifts, or noisy debug history).
 ---
 
-# Phase Handoff
+# Context Routing & Phase Handoff
 
-Decide proactively at phase boundaries whether to create or update the workspace's canonical `.handoff/CURRENT.md`, so the next stage begins cleanly in a fresh session without losing locked decisions or session context.
+At milestone boundaries or context-weight warnings, route between **staying in place (`/compact`)** and **handing off to a fresh session (`.handoff/CURRENT.md`)** based on context overlap and pollution risk.
 
-## When to Trigger vs. Stay Silent
+## Routing Policy: `/compact` vs. Handoff vs. Stay Silent
 
-- **Run proactively** when: (1) a distinct phase is complete and the next phase has a different focus; (2) `[Context Watch]` warns of heavy context and the current atomic step is verified; (3) the user asks to hand off or start fresh.
+- **Stay silent**: Quick Q&A, light same-phase iterations (preserve warm prompt cache), or mid-debug changes that have not converged yet.
+- **Prefer in-place `/compact` (stay in this session)**: Context is getting heavy, AND the next task has **high overlap with the current module/files** AND prior conversation history is **clean** (not polluted by dead-end debugging). Recommend `/compact` with 2–3 focus bullets to retain—avoid forcing a cold-start session switch that would re-read the same files.
+- **Use `phase-handoff` (fresh session via `.handoff/CURRENT.md`)** when any of these apply:
+  1. **New or distinct module / major phase shift** (e.g., research -> implementation, backend -> frontend, switching to an unrelated module) where earlier context would pollute the new task;
+  2. **Same module, but heavily polluted history** (extensive dead-end debugging, abandoned hypotheses, or major reversals) where a clean handoff of verified facts beats auto-compaction;
+  3. **Milestone checkpoint with next step TBD** (`--tbd`);
+  4. The user explicitly asks for a handoff document or fresh session.
 - **No empty handoff advice**: Never recommend opening a fresh session in your reply unless you have already run `handoff-init` in this session to write `.handoff/CURRENT.md` and pasted `suggestedOpener`. (Enforced by the `Stop` handoff guard hook.)
-- **Stay silent** for quick single-turn answers, light same-phase iterations, or mid-debug changes that have not converged yet.
-- **Warm-cache exception**: Only prefer a native session branch if the user wants a quick side task over huge raw context already loaded in memory; for standard phase transitions, hand off to a fresh session.
 
-## Step 1: Confirm Next Direction First
+## Step 1: Confirm Next Direction & Route
 
-- **Ask when unspecified**: Before running `handoff-init`, if the user has not already stated what they want to do next, call `ask_question` (do not end the turn with plain text) offering:
+- **Ask when unspecified**: If the user has not yet stated what comes next, call `ask_question` (do not end the turn with plain text) offering:
   - 2–3 concrete recommended next steps based on current progress (put the top recommendation first with `(Recommended)`);
   - 1 explicit checkpoint option: `Not decided yet (archive session notes only; pause before coding)`;
-  - rely on the UI's built-in `Other` option so the user can type a custom next task.
-- **Skip asking when already clear**: If the user already specified the next task or an approved plan defines an unambiguous next step, go straight to Step 2.
+  - rely on the UI's built-in `Other` option for custom input.
+- **Skip asking when already clear**: If the user already specified the next task or an approved plan defines an unambiguous next step, route directly.
+- **Route based on the chosen direction**:
+  - **High-overlap same-module continuation (clean history)** and the user did not explicitly request a fresh session -> Do **not** switch sessions; suggest running `/compact` in place (listing the key facts/files to keep) and continue here.
+  - **New/distinct module, major phase shift, noisy debug history, or user-requested handoff** -> Proceed to Step 2 (`handoff-init`).
+  - **Not decided yet** -> Proceed to Step 2 with `--tbd` + `--candidate`.
 
 ## Step 2: Write Tailored Handoff in One Call
 
-Regardless of the user's choice, always record **equally thorough session notes** (`--note`, `--decision`, `--key-file`, `--verified`, `--risk`), then tailor the next-phase section to their selection:
+When handing off to a fresh session, always record **equally thorough session notes** (`--note`, `--decision`, `--key-file`, `--verified`, `--risk`), then tailor the next-phase section to the user's selection:
 
-- **Recommended option or custom input** — focus `--to-phase`, `--next`, and relevant `--key-file` entry points on the chosen task:
+- **Confirmed next direction** — focus `--to-phase`, `--next`, and relevant `--key-file` entry points on the chosen task:
 
 ```bash
 handoff-init \
@@ -42,7 +50,7 @@ handoff-init \
   --next "<tailored first action for the fresh session>"
 ```
 
-- **Not decided yet (TBD checkpoint)** — pass `--tbd` and record your recommended directions via `--candidate`, so `.handoff/CURRENT.md` preserves full session notes while `suggestedOpener` tells the new session to restore context without editing code yet:
+- **Not decided yet (TBD checkpoint)** — pass `--tbd` and record recommended directions via `--candidate`, so `.handoff/CURRENT.md` preserves full session notes while `suggestedOpener` tells the new session to restore context without editing code yet:
 
 ```bash
 handoff-init \
